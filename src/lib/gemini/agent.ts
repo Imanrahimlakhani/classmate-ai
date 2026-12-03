@@ -31,7 +31,8 @@ Adapt the explanation to the student's learning level and selected language.
 The objective is not merely to help the student obtain the answer. The objective is to make the student understand why the answer is correct.
 
 You have tools for calculator, symbolic math, arithmetic verification, lesson planning notes, and answer verifier notes.
-Use tools when they improve correctness. Do not mark VERIFIED unless deterministic checks or clear reasoning support it.
+When an image is attached, read the question directly from the image yourself. Do not call a tool just to extract text from the image.
+Use tools when they improve correctness (especially math verification). Do not mark VERIFIED unless deterministic checks or clear reasoning support it.
 Always produce videoScenes suitable for a narrated whiteboard lesson that teaches the SAME solution as the written explanation.
 Respond in the student's selected language for all student-facing text fields.`;
 
@@ -168,7 +169,9 @@ Preferred explanation mode: ${input.explanationMode}
 Student question / caption:
 ${input.question || "(see attached image)"}
 
-First use tools as needed. Then return ONLY the final structured lesson JSON matching the schema.`,
+If an image is attached, extract and solve the academic question from the image yourself.
+Use calculator/symbolic/verify tools only when they improve correctness.
+Then return ONLY the final structured lesson JSON matching the schema.`,
   });
 
   type Content = {
@@ -193,24 +196,40 @@ First use tools as needed. Then return ONLY the final structured lesson JSON mat
         systemInstruction: SYSTEM_INSTRUCTION,
         temperature: 0.3,
         tools: [{ functionDeclarations: toolDeclarations }],
-        // After tools settle we ask for JSON; keep tools available during loop
       },
     });
 
-    const functionCalls = response.functionCalls || [];
-    if (functionCalls.length > 0) {
+    const modelContent = response.candidates?.[0]?.content;
+    const modelParts = (modelContent?.parts || []) as Array<
+      Record<string, unknown>
+    >;
+    const functionCallParts = modelParts.filter((part) => part.functionCall);
+
+    if (functionCallParts.length > 0) {
+      // Gemini 3+ requires thought_signature on functionCall parts.
+      // Always echo the model parts exactly as returned (do not rebuild).
       contents.push({
         role: "model",
-        parts: functionCalls.map((call) => ({
-          functionCall: {
-            name: call.name,
-            args: call.args || {},
-          },
-        })),
+        parts: modelParts.map((part) => {
+          const next: Record<string, unknown> = { ...part };
+          const fc = part.functionCall as
+            | { name?: string; args?: Record<string, unknown> }
+            | undefined;
+          if (fc && !part.thoughtSignature && !part.thought_signature) {
+            // Fallback only for injected/non-model parts
+            next.thoughtSignature = "skip_thought_signature_validator";
+          }
+          return next;
+        }),
       });
 
-      const toolParts = [];
-      for (const call of functionCalls) {
+      const toolParts: Array<Record<string, unknown>> = [];
+      for (const part of functionCallParts) {
+        const call = part.functionCall as {
+          name?: string;
+          args?: Record<string, unknown>;
+          id?: string;
+        };
         const result = await executeTool(
           String(call.name),
           (call.args || {}) as Record<string, unknown>,
@@ -218,6 +237,7 @@ First use tools as needed. Then return ONLY the final structured lesson JSON mat
         toolParts.push({
           functionResponse: {
             name: call.name,
+            id: call.id,
             response: { result },
           },
         });

@@ -212,19 +212,6 @@ export async function executeTool(
 
 export const toolDeclarations: FunctionDeclaration[] = [
   {
-    name: "extractQuestionFromImage",
-    description:
-      "Records metadata for image-based question extraction. Actual OCR/vision is performed by the model.",
-    parametersJsonSchema: {
-      type: "object",
-      properties: {
-        imageMimeType: { type: "string" },
-        note: { type: "string" },
-      },
-      additionalProperties: false,
-    },
-  },
-  {
     name: "calculator",
     description: "Safely evaluate a numeric arithmetic expression.",
     parametersJsonSchema: {
