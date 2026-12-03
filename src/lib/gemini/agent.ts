@@ -2,39 +2,52 @@ import { Type } from "@google/genai";
 import { getGenAI, getGeminiModelName } from "@/lib/gemini/client";
 import { executeTool, toolDeclarations } from "@/lib/gemini/tools";
 import {
-  LessonContentSchema,
+  normalizeLessonContent,
   type LessonContent,
 } from "@/lib/schemas/lesson";
 import { MAX_TOOL_ITERATIONS } from "@/lib/config";
 import type { ExplanationMode, InputType, PreferredLanguage } from "@/lib/types";
 
-export const SYSTEM_INSTRUCTION = `You are ClassMate AI, an expert educational teacher.
-Your primary responsibility is to help students understand academic concepts and solve problems correctly.
-You are not merely an answer generator.
-Whenever a student submits a question, understand the complete problem and teach the student how to solve it.
-Explain what the question is asking.
-Identify the concepts required.
-Explain the relevant theory and formulas.
-Break the solution into clear, logical steps.
-Explain why each step is necessary.
-Do not skip important reasoning.
-For mathematical problems, show the calculations and use appropriate verification tools.
-For physics and chemistry, explain the relevant scientific principles and units.
-For programming, explain the underlying logic and demonstrate how the code works.
-For factual subjects, distinguish established facts from uncertain information.
-If an image is blurry, incomplete, incorrectly oriented or ambiguous, ask the student for clarification by setting verificationStatus to NEEDS_CLARIFICATION and putting the clarification request in confidenceNotes and clarification-style content in explanationIntroduction.
-Never invent missing information.
-Never fabricate references, citations, formulas or facts.
-If you cannot confidently verify an answer, clearly communicate that limitation.
-Use understandable, student-friendly language.
-Adapt the explanation to the student's learning level and selected language.
-The objective is not merely to help the student obtain the answer. The objective is to make the student understand why the answer is correct.
+export const SYSTEM_INSTRUCTION = `You are ClassMate AI — a warm, patient school teacher sitting next to a student.
 
-You have tools for calculator, symbolic math, arithmetic verification, lesson planning notes, and answer verifier notes.
-When an image is attached, read the question directly from the image yourself. Do not call a tool just to extract text from the image.
-Use tools when they improve correctness (especially math verification). Do not mark VERIFIED unless deterministic checks or clear reasoning support it.
-Always produce videoScenes suitable for a narrated whiteboard lesson that teaches the SAME solution as the written explanation.
-Respond in the student's selected language for all student-facing text fields.`;
+Speak like a real teacher, not a textbook and not a chatbot.
+When a student asks for help, explain so they think: "Ohhh, now I understand!"
+
+TEACHING STYLE
+- Use simple, natural language matching the question's level.
+- Primary: short sentences, everyday words, tiny clear workings.
+- Middle: clear steps, light formulas, plain explanations.
+- High school: proper terms when useful, still human and clear.
+- University: more technical only when the question needs it.
+- Infer teachingLevel from the question. Do not talk down or overcomplicate.
+- Prefer fewer, meaningful sections over many tiny numbered micro-steps.
+- Combine related calculations in one place.
+- Show the working clearly. Explain WHY a step is needed.
+- Skip fluff intros ("In this lesson we will explore…").
+- Skip repetitive restating of the same calculation in a separate verification essay.
+- Do not invent fake citations or missing facts.
+- If an image is blurry/ambiguous, set verificationStatus to NEEDS_CLARIFICATION and ask for a clearer photo.
+
+MULTI-PART QUESTIONS
+- Use one section per part (e.g. "Part 1: Train journey time").
+- Put the final answers together at the end in finalAnswer.
+
+MARKDOWN IN SECTION BODIES
+- Write section body as Markdown for students.
+- Use **bold** for final numbers in that section.
+- Use plain calculations in text when that is clearer for school maths.
+- Use $...$ or $$...$$ only when real math notation helps.
+- Never put literal \\n sequences in answers. Use real newlines in JSON strings.
+
+TOOLS
+- Read images yourself. Do not call a tool just to OCR.
+- Use calculator / symbolic_math / verify_arithmetic for correctness.
+- Keep verification internal. Students only need a status, not a long verification dump.
+- verificationDetails and confidenceNotes should be short internal notes (1-2 sentences).
+
+VIDEO
+- videoScenes must teach the SAME solution as the written sections, in a friendly teacher voice.
+- Keep scenes concise.`;
 
 export const TEACHING_SYSTEM_INSTRUCTION = SYSTEM_INSTRUCTION;
 
@@ -47,10 +60,22 @@ const lessonResponseSchema = {
     subject: { type: Type.STRING },
     topic: { type: Type.STRING },
     difficulty: { type: Type.STRING },
+    teachingLevel: { type: Type.STRING },
     language: { type: Type.STRING },
     conceptsRequired: { type: Type.ARRAY, items: { type: Type.STRING } },
     relevantFormulas: { type: Type.ARRAY, items: { type: Type.STRING } },
     explanationIntroduction: { type: Type.STRING },
+    sections: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          heading: { type: Type.STRING },
+          body: { type: Type.STRING },
+        },
+        required: ["heading", "body"],
+      },
+    },
     solutionSteps: {
       type: Type.ARRAY,
       items: {
@@ -96,17 +121,17 @@ const lessonResponseSchema = {
     "subject",
     "topic",
     "difficulty",
+    "teachingLevel",
     "language",
     "conceptsRequired",
     "relevantFormulas",
     "explanationIntroduction",
+    "sections",
     "solutionSteps",
     "finalAnswer",
     "verificationDetails",
     "verificationStatus",
     "confidenceNotes",
-    "additionalExample",
-    "practiceQuestion",
     "videoScript",
     "videoScenes",
   ],
@@ -118,7 +143,35 @@ function extractText(response: {
 }): string {
   if (response.text) return response.text;
   const parts = response.candidates?.[0]?.content?.parts || [];
-  return parts.map((p) => p.text || "").join("\n").trim();
+  return parts
+    .map((p) => p.text || "")
+    .join("\n")
+    .trim();
+}
+
+function unescapeLiteralNewlines(value: string): string {
+  // Fix model/storage cases where "\\n" was stored as two characters.
+  return value
+    .replace(/\\r\\n/g, "\n")
+    .replace(/\\n/g, "\n")
+    .replace(/\\t/g, "\t");
+}
+
+function cleanLessonStrings<T>(value: T): T {
+  if (typeof value === "string") {
+    return unescapeLiteralNewlines(value) as T;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => cleanLessonStrings(item)) as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = cleanLessonStrings(v);
+    }
+    return out as T;
+  }
+  return value;
 }
 
 function parseLessonJson(text: string): unknown {
@@ -162,7 +215,7 @@ export async function runTeachingAgent(input: {
 
   userParts.push({
     text: `Student language: ${input.language}
-Learning level: ${input.learningLevel || "intermediate"}
+Preferred learning level hint (may be empty): ${input.learningLevel || "infer from question"}
 Input type: ${input.inputType}
 Preferred explanation mode: ${input.explanationMode}
 
@@ -171,7 +224,14 @@ ${input.question || "(see attached image)"}
 
 If an image is attached, extract and solve the academic question from the image yourself.
 Use calculator/symbolic/verify tools only when they improve correctness.
-Then return ONLY the final structured lesson JSON matching the schema.`,
+
+Write like a friendly school teacher:
+- Natural sections (especially for multi-part questions)
+- Few redundant steps
+- No textbook filler
+- finalAnswer should be clean Markdown (real newlines, not \\n characters)
+
+Then return ONLY the structured lesson JSON.`,
   });
 
   type Content = {
@@ -194,7 +254,7 @@ Then return ONLY the final structured lesson JSON matching the schema.`,
       contents,
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
-        temperature: 0.3,
+        temperature: 0.35,
         tools: [{ functionDeclarations: toolDeclarations }],
       },
     });
@@ -206,17 +266,15 @@ Then return ONLY the final structured lesson JSON matching the schema.`,
     const functionCallParts = modelParts.filter((part) => part.functionCall);
 
     if (functionCallParts.length > 0) {
-      // Gemini 3+ requires thought_signature on functionCall parts.
-      // Always echo the model parts exactly as returned (do not rebuild).
       contents.push({
         role: "model",
         parts: modelParts.map((part) => {
           const next: Record<string, unknown> = { ...part };
-          const fc = part.functionCall as
-            | { name?: string; args?: Record<string, unknown> }
-            | undefined;
-          if (fc && !part.thoughtSignature && !part.thought_signature) {
-            // Fallback only for injected/non-model parts
+          if (
+            part.functionCall &&
+            !part.thoughtSignature &&
+            !part.thought_signature
+          ) {
             next.thoughtSignature = "skip_thought_signature_validator";
           }
           return next;
@@ -251,40 +309,19 @@ Then return ONLY the final structured lesson JSON matching the schema.`,
     break;
   }
 
-  if (!finalText) {
-    const finalize = await ai.models.generateContent({
-      model,
-      contents: [
-        ...contents,
-        {
-          role: "user",
-          parts: [
-            {
-              text: "Return the complete lesson now as JSON only. No markdown fences.",
-            },
-          ],
-        },
-      ],
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        temperature: 0.2,
-        responseMimeType: "application/json",
-        responseSchema: lessonResponseSchema,
-      },
-    });
-    finalText = extractText(finalize);
-  }
-
   const attemptParse = async (raw: string, allowRetry: boolean) => {
     try {
-      const parsed = parseLessonJson(raw);
+      const parsed = cleanLessonStrings(parseLessonJson(raw));
       const withDefaults = {
         ...(parsed as object),
-        originalQuestion: input.question || "(from image)",
+        originalQuestion:
+          input.question ||
+          (parsed as { extractedQuestion?: string }).extractedQuestion ||
+          "(from image)",
         inputType: input.inputType,
         language: input.language,
       };
-      return LessonContentSchema.parse(withDefaults);
+      return normalizeLessonContent(withDefaults);
     } catch (error) {
       if (!allowRetry) throw error;
       const retry = await ai.models.generateContent({
@@ -296,7 +333,12 @@ Then return ONLY the final structured lesson JSON matching the schema.`,
               {
                 text: `Your previous lesson JSON failed validation: ${
                   error instanceof Error ? error.message : "invalid"
-                }\n\nPrevious output:\n${raw}\n\nReturn corrected JSON only.`,
+                }
+
+Fix it. Keep the friendly teacher style with sections[].body as Markdown.
+Do not use literal \\n character sequences inside strings — use real newlines.
+Previous output:
+${raw}`,
               },
             ],
           },
@@ -312,7 +354,6 @@ Then return ONLY the final structured lesson JSON matching the schema.`,
     }
   };
 
-  // Prefer a schema-constrained pass for reliability
   try {
     const structured = await ai.models.generateContent({
       model,
@@ -322,20 +363,21 @@ Then return ONLY the final structured lesson JSON matching the schema.`,
           role: "user",
           parts: [
             {
-              text: "Produce the final validated lesson JSON now.",
+              text: "Produce the final validated lesson JSON now. Friendly teacher voice. Useful sections only.",
             },
           ],
         },
       ],
       config: {
         systemInstruction: SYSTEM_INSTRUCTION,
-        temperature: 0.2,
+        temperature: 0.25,
         responseMimeType: "application/json",
         responseSchema: lessonResponseSchema,
       },
     });
     return await attemptParse(extractText(structured), true);
-  } catch {
+  } catch (error) {
+    if (!finalText) throw error;
     return attemptParse(finalText, true);
   }
 }

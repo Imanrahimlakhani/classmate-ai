@@ -32,7 +32,10 @@ export const config = {
     model: envOrDefault("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
   },
   storage: {
-    bucket: envOrDefault("GCS_BUCKET", `${DEFAULT_PROJECT_ID}-videos`),
+    bucket: envOrDefault(
+      "GCS_BUCKET",
+      `${DEFAULT_PROJECT_ID}-classmate-videos`,
+    ),
   },
   credits: {
     registrationBonus: 20,

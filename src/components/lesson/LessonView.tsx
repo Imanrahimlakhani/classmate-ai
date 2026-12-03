@@ -3,11 +3,17 @@
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
-import { BlockMath, InlineMath } from "react-katex";
 import { Copy, Video } from "lucide-react";
 import { config } from "@/lib/config";
-import { requestVideoGeneration, submitFollowUp, type LessonDetailResponse } from "@/lib/api/client";
-import type { LessonContent } from "@/lib/schemas/lesson";
+import {
+  requestVideoGeneration,
+  submitFollowUp,
+  type LessonDetailResponse,
+} from "@/lib/api/client";
+import {
+  normalizeLessonContent,
+  type LessonContent,
+} from "@/lib/schemas/lesson";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
@@ -15,22 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { VerificationBadge } from "@/components/lesson/VerificationBadge";
 import { CreditConfirmModal } from "@/components/lesson/CreditConfirmModal";
 import { VideoPlayer } from "@/components/lesson/VideoPlayer";
-
-function MathText({ text, block }: { text: string; block?: boolean }) {
-  if (block) {
-    return <BlockMath math={text} />;
-  }
-  return <InlineMath math={text} />;
-}
-
-function StepFormula({ formula }: { formula?: string }) {
-  if (!formula) return null;
-  return (
-    <div className="mt-2 text-sm">
-      <MathText text={formula} block />
-    </div>
-  );
-}
+import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
 
 export interface LessonViewProps {
   lessonId: string;
@@ -40,9 +31,8 @@ export interface LessonViewProps {
 export function LessonView({ lessonId, initial }: LessonViewProps) {
   const router = useRouter();
   const { credits, refreshProfile, preferredLanguage } = useAuth();
-  const [content, setContent] = useState<LessonContent>(initial.content);
-  const [verificationStatus, setVerificationStatus] = useState(
-    initial.content.verificationStatus,
+  const [content] = useState<LessonContent>(() =>
+    normalizeLessonContent(initial.content),
   );
   const [generationId, setGenerationId] = useState<string | undefined>(
     initial.videoGeneration?.generationId,
@@ -57,18 +47,23 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const sections = content.sections?.length
+    ? content.sections
+    : content.solutionSteps.map((s) => ({
+        heading: s.title,
+        body: [s.action, s.explanation, s.formula ? `$$${s.formula}$$` : ""]
+          .filter(Boolean)
+          .join("\n\n"),
+      }));
+
   const plainExplanation = useMemo(() => {
     const lines = [
       content.explanationIntroduction,
-      ...content.solutionSteps.map(
-        (s) =>
-          `Step ${s.stepNumber}: ${s.title}\n${s.action}\n${s.explanation}`,
-      ),
-      `Final answer: ${content.finalAnswer}`,
-      content.verificationDetails,
-    ];
+      ...sections.map((s) => `## ${s.heading}\n${s.body}`),
+      `## Final answers\n${content.finalAnswer}`,
+    ].filter(Boolean);
     return lines.join("\n\n");
-  }, [content]);
+  }, [content.explanationIntroduction, content.finalAnswer, sections]);
 
   const copyExplanation = useCallback(async () => {
     try {
@@ -113,76 +108,90 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
     }
   }
 
+  const showExample =
+    Boolean(content.additionalExample?.trim()) &&
+    content.teachingLevel !== "primary" &&
+    content.difficulty !== "beginner";
+
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-sm text-foreground-muted">
-            {content.subject} · {content.topic} · {content.difficulty}
+            {content.subject} · {content.topic}
           </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold mt-1">
-            {content.originalQuestion}
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold mt-1 text-balance">
+            {content.extractedQuestion || content.originalQuestion}
           </h1>
         </div>
-        <VerificationBadge status={verificationStatus} />
+        <VerificationBadge status={content.verificationStatus} />
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-4">
-          <CardTitle>Explanation</CardTitle>
-          <Button type="button" variant="ghost" size="sm" onClick={copyExplanation}>
+      <article className="rounded-3xl border border-border bg-surface px-5 py-6 sm:px-8 sm:py-8 shadow-[var(--shadow-soft)]">
+        <div className="flex items-center justify-between gap-3 mb-6">
+          <h2 className="font-display text-xl font-semibold">Explanation</h2>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={copyExplanation}
+          >
             <Copy className="h-4 w-4" aria-hidden />
             {copied ? "Copied" : "Copy"}
           </Button>
-        </CardHeader>
-        <CardContent className="space-y-6 prose prose-slate max-w-none">
-          <p className="text-foreground-muted leading-relaxed">
-            {content.explanationIntroduction}
-          </p>
+        </div>
 
-          <ol className="space-y-6 list-none p-0 m-0">
-            {content.solutionSteps.map((step) => (
-              <li
-                key={step.stepNumber}
-                className="rounded-2xl border border-border bg-background p-4"
-              >
-                <p className="text-xs font-medium text-primary uppercase tracking-wide">
-                  Step {step.stepNumber}
-                </p>
-                <h3 className="font-display text-lg font-semibold mt-1">
-                  {step.title}
-                </h3>
-                <p className="mt-2 text-sm text-foreground-muted">{step.action}</p>
-                <p className="mt-2 text-sm leading-relaxed">{step.explanation}</p>
-                <StepFormula formula={step.formula} />
-              </li>
-            ))}
-          </ol>
+        {content.explanationIntroduction?.trim() ? (
+          <TeacherMarkdown content={content.explanationIntroduction} />
+        ) : null}
 
-          <div className="rounded-2xl bg-primary-soft border border-blue-100 p-4">
-            <p className="text-sm font-medium text-primary">Final answer</p>
-            <p className="mt-1 font-display text-lg">{content.finalAnswer}</p>
+        <div className="space-y-8">
+          {sections.map((section, index) => (
+            <section key={`${section.heading}-${index}`} className="space-y-2">
+              <h3 className="font-display text-lg sm:text-xl font-semibold text-foreground">
+                {section.heading}
+              </h3>
+              <TeacherMarkdown content={section.body} />
+            </section>
+          ))}
+        </div>
+
+        <div className="mt-8 rounded-2xl bg-primary-soft border border-blue-100 px-5 py-4">
+          <p className="text-sm font-medium text-primary mb-2">Final answers</p>
+          <TeacherMarkdown content={content.finalAnswer} />
+        </div>
+
+        {content.relevantFormulas?.length ? (
+          <div className="mt-6">
+            <p className="text-sm font-medium mb-2">Useful formulas</p>
+            <ul className="space-y-2">
+              {content.relevantFormulas.map((formula) => (
+                <li key={formula}>
+                  <TeacherMarkdown content={`$$${formula}$$`} />
+                </li>
+              ))}
+            </ul>
           </div>
+        ) : null}
 
-          {content.relevantFormulas.length > 0 ? (
-            <div>
-              <p className="text-sm font-medium mb-2">Key formulas</p>
-              <ul className="space-y-2">
-                {content.relevantFormulas.map((f) => (
-                  <li key={f} className="text-sm">
-                    <MathText text={f} block />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+        {showExample ? (
+          <div className="mt-6 border-t border-border pt-6">
+            <h3 className="font-display text-lg font-semibold mb-2">
+              Another quick example
+            </h3>
+            <TeacherMarkdown content={content.additionalExample || ""} />
+          </div>
+        ) : null}
 
-          <p className="text-sm text-foreground-muted border-t border-border pt-4">
-            {content.verificationDetails}
-          </p>
-          <p className="text-xs text-foreground-muted">{content.confidenceNotes}</p>
-        </CardContent>
-      </Card>
+        {content.practiceQuestion?.trim() ? (
+          <div className="mt-6 border-t border-border pt-6">
+            <h3 className="font-display text-lg font-semibold mb-2">
+              Try this
+            </h3>
+            <TeacherMarkdown content={content.practiceQuestion} />
+          </div>
+        ) : null}
+      </article>
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">

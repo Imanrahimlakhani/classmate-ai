@@ -1,5 +1,8 @@
 import { getClientAuth } from "@/lib/firebase/client";
-import type { LessonContent } from "@/lib/schemas/lesson";
+import {
+  normalizeLessonContent,
+  type LessonContent,
+} from "@/lib/schemas/lesson";
 import type { UserProfile } from "@/lib/types";
 
 export class ApiError extends Error {
@@ -143,7 +146,7 @@ function toLessonContent(raw: StoredLesson): LessonContent {
     clarificationNeeded: _cl,
     ...content
   } = raw;
-  return content as LessonContent;
+  return normalizeLessonContent(content);
 }
 
 function normalizeLesson(

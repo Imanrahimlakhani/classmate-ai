@@ -30,6 +30,15 @@ export async function GET(
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error("get video failed", error);
-    return NextResponse.json({ error: "Failed to load video status." }, { status: 500 });
+    const detail =
+      error instanceof Error ? error.message : "Failed to load video status.";
+    return NextResponse.json(
+      {
+        error: detail.includes("sign") || detail.includes("client_email")
+          ? "Video is ready but playback URL could not be signed yet. Please retry."
+          : detail,
+      },
+      { status: 500 },
+    );
   }
 }
