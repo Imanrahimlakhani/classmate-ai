@@ -16,14 +16,16 @@ import {
   reduceAgentSteps,
 } from "@/components/lesson/AgentProcessPanel";
 import type { AgentStepState } from "@/lib/agent/progress";
-
-const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
-const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Badge } from "@/components/ui/Badge";
 import { CameraCapture, type CapturedImage } from "@/components/question/CameraCapture";
+import { MicDictateButton } from "@/components/question/MicDictateButton";
+import { useSpeechDictation } from "@/hooks/useSpeechDictation";
+
+const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 type Lang = "en" | "ur";
 
@@ -69,6 +71,12 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
   const [agentSteps, setAgentSteps] = useState<AgentStepState[] | null>(null);
   const [agentStatus, setAgentStatus] = useState<string | null>(null);
 
+  const mic = useSpeechDictation({
+    lang: language,
+    value: question,
+    onChange: setQuestion,
+  });
+
   function clearImage() {
     setImagePreview(null);
     setImageMime(null);
@@ -107,6 +115,7 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
   }
 
   async function handleSubmit() {
+    mic.stop();
     const trimmed = question.trim();
     if (!trimmed && !imagePreview) {
       setError("Add a question or attach an image.");
@@ -180,15 +189,44 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
     }
   }
 
+  const textareaValue =
+    mic.listening && mic.interim && mic.livePreview
+      ? mic.livePreview
+      : question;
+
   return (
     <div className={cn("space-y-4", className)}>
-      <Textarea
-        value={question}
-        onChange={(e) => setQuestion(e.target.value)}
-        placeholder="What are you struggling to understand today?"
-        className="min-h-[140px] text-base"
-        aria-label="Your question"
-      />
+      <div className="relative">
+        <Textarea
+          value={textareaValue}
+          onChange={(e) => {
+            if (mic.listening) mic.stop();
+            setQuestion(e.target.value);
+          }}
+          placeholder="What are you struggling to understand today? Type or tap the mic."
+          className="min-h-[140px] text-base pr-12"
+          aria-label="Your question"
+        />
+        <div className="absolute right-3 top-3">
+          <MicDictateButton
+            listening={mic.listening}
+            supported={mic.supported}
+            disabled={submitting || scanning}
+            onToggle={mic.toggle}
+          />
+        </div>
+        {mic.listening ? (
+          <p className="mt-2 text-xs text-red-600 flex items-center gap-2">
+            <span className="inline-block h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
+            Listening… speak your full question. Tap the mic to stop.
+          </p>
+        ) : null}
+        {mic.error ? (
+          <p className="mt-2 text-xs text-amber-700" role="status">
+            {mic.error}
+          </p>
+        ) : null}
+      </div>
 
       {imagePreview ? (
         <div className="relative rounded-2xl border border-border bg-surface p-3">

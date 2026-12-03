@@ -25,6 +25,8 @@ import { CreditConfirmModal } from "@/components/lesson/CreditConfirmModal";
 import { VideoPlayer } from "@/components/lesson/VideoPlayer";
 import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
 import { AdaptiveCheck } from "@/components/lesson/AdaptiveCheck";
+import { MicDictateButton } from "@/components/question/MicDictateButton";
+import { useSpeechDictation } from "@/hooks/useSpeechDictation";
 
 export interface LessonViewProps {
   lessonId: string;
@@ -48,6 +50,11 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   const [followUp, setFollowUp] = useState("");
   const [followMode, setFollowMode] = useState<DeliveryMode>("written");
   const [followLoading, setFollowLoading] = useState(false);
+  const followMic = useSpeechDictation({
+    lang: preferredLanguage,
+    value: followUp,
+    onChange: setFollowUp,
+  });
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,6 +104,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   }
 
   async function handleFollowUp() {
+    followMic.stop();
     const q = followUp.trim();
     if (!q) return;
     if (followMode === "video" && credits < config.credits.videoCost) {
@@ -253,12 +261,36 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
           <CardTitle>Ask a follow-up</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          <Textarea
-            value={followUp}
-            onChange={(e) => setFollowUp(e.target.value)}
-            placeholder="Still unclear about a step? Ask here."
-            aria-label="Follow-up question"
-          />
+          <div className="relative">
+            <Textarea
+              value={
+                followMic.listening && followMic.interim && followMic.livePreview
+                  ? followMic.livePreview
+                  : followUp
+              }
+              onChange={(e) => {
+                if (followMic.listening) followMic.stop();
+                setFollowUp(e.target.value);
+              }}
+              placeholder="Still unclear about a step? Type or use the mic."
+              className="pr-12"
+              aria-label="Follow-up question"
+            />
+            <div className="absolute right-3 top-3">
+              <MicDictateButton
+                listening={followMic.listening}
+                supported={followMic.supported}
+                disabled={followLoading}
+                onToggle={followMic.toggle}
+              />
+            </div>
+            {followMic.listening ? (
+              <p className="mt-2 text-xs text-red-600">Listening… tap mic to stop.</p>
+            ) : null}
+            {followMic.error ? (
+              <p className="mt-2 text-xs text-amber-700">{followMic.error}</p>
+            ) : null}
+          </div>
           <div
             className="flex flex-wrap gap-2"
             role="group"
