@@ -143,5 +143,8 @@ describe("lesson schema", () => {
       "SOLUTION_STEP",
       "SUMMARY",
     ]);
+    expect(lesson.videoScenes.every((s) => !("formula" in s) || s.formula)).toBe(
+      true,
+    );
   });
 });

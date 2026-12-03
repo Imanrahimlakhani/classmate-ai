@@ -252,21 +252,23 @@ export function normalizeLessonContent(raw: unknown): LessonContent {
 
   if (Array.isArray(obj.videoScenes)) {
     const scenes = obj.videoScenes as Array<Record<string, unknown>>;
-    obj.videoScenes = scenes.map((scene, index) => ({
-      ...scene,
-      type: coerceSceneType(scene.type, index, scenes.length),
-      title: String(scene.title || `Scene ${index + 1}`),
-      narration: String(scene.narration || scene.visualText || scene.title || "Let's continue."),
-      visualText: String(scene.visualText || scene.title || "ClassMate AI"),
-      formula:
-        scene.formula === undefined || scene.formula === null
-          ? undefined
-          : String(scene.formula),
-      durationHintSec:
-        typeof scene.durationHintSec === "number" && scene.durationHintSec > 0
-          ? scene.durationHintSec
-          : undefined,
-    }));
+    obj.videoScenes = scenes.map((scene, index) => {
+      const next: Record<string, unknown> = {
+        type: coerceSceneType(scene.type, index, scenes.length),
+        title: String(scene.title || `Scene ${index + 1}`),
+        narration: String(
+          scene.narration || scene.visualText || scene.title || "Let's continue.",
+        ),
+        visualText: String(scene.visualText || scene.title || "ClassMate AI"),
+      };
+      if (scene.formula !== undefined && scene.formula !== null && String(scene.formula).trim()) {
+        next.formula = String(scene.formula);
+      }
+      if (typeof scene.durationHintSec === "number" && scene.durationHintSec > 0) {
+        next.durationHintSec = scene.durationHintSec;
+      }
+      return next;
+    });
   }
 
   if (!Array.isArray(obj.videoScenes) || (obj.videoScenes as unknown[]).length < 3) {

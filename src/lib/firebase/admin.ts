@@ -61,7 +61,18 @@ export function getAdminApp(): App {
 const adminApp = getAdminApp();
 
 export const adminAuth: Auth = getAuth(adminApp);
-export const adminDb: Firestore = getFirestore(adminApp);
+
+function createAdminDb(): Firestore {
+  const db = getFirestore(adminApp);
+  try {
+    db.settings({ ignoreUndefinedProperties: true });
+  } catch {
+    // Hot reload may re-init after settings were already applied.
+  }
+  return db;
+}
+
+export const adminDb: Firestore = createAdminDb();
 
 export function getAdminDb(): Firestore {
   return adminDb;
