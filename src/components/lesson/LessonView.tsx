@@ -8,8 +8,10 @@ import { config } from "@/lib/config";
 import {
   requestVideoGeneration,
   submitFollowUp,
+  type DeliveryMode,
   type LessonDetailResponse,
 } from "@/lib/api/client";
+import { cn } from "@/lib/utils";
 import {
   normalizeLessonContent,
   type LessonContent,
@@ -43,6 +45,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [videoLoading, setVideoLoading] = useState(false);
   const [followUp, setFollowUp] = useState("");
+  const [followMode, setFollowMode] = useState<DeliveryMode>("written");
   const [followLoading, setFollowLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,11 +98,23 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   async function handleFollowUp() {
     const q = followUp.trim();
     if (!q) return;
+    if (followMode === "video" && credits < config.credits.videoCost) {
+      setError(
+        `You need ${config.credits.videoCost} credits for a video follow-up.`,
+      );
+      return;
+    }
     setFollowLoading(true);
     setError(null);
     try {
-      const res = await submitFollowUp(lessonId, q, preferredLanguage);
+      const res = await submitFollowUp(
+        lessonId,
+        q,
+        preferredLanguage,
+        followMode,
+      );
       setFollowUp("");
+      await refreshProfile();
       router.push(`/lesson/${res.lessonId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Follow-up failed.");
@@ -233,13 +248,48 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
             placeholder="Still unclear about a step? Ask here."
             aria-label="Follow-up question"
           />
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Follow-up answer format"
+          >
+            <button
+              type="button"
+              onClick={() => setFollowMode("written")}
+              className={cn(
+                "rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors",
+                followMode === "written"
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-border bg-background hover:border-primary/40",
+              )}
+            >
+              Written (Free)
+            </button>
+            <button
+              type="button"
+              onClick={() => setFollowMode("video")}
+              className={cn(
+                "rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors",
+                followMode === "video"
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-border bg-background hover:border-primary/40",
+              )}
+            >
+              Video ({config.credits.videoCost} credits)
+            </button>
+          </div>
           <Button
             type="button"
             onClick={handleFollowUp}
             loading={followLoading}
-            disabled={!followUp.trim()}
+            disabled={
+              !followUp.trim() ||
+              (followMode === "video" && credits < config.credits.videoCost)
+            }
           >
-            Send follow-up
+            {followMode === "video"
+              ? "Send follow-up as video"
+              : "Send written follow-up"}
           </Button>
         </CardContent>
       </Card>

@@ -32,7 +32,7 @@ This app is billed against project **`gdp-event-tcbkeb`**.
 
 Full judge-facing write-up: [docs/GOOGLE_CLOUD_USAGE.md](docs/GOOGLE_CLOUD_USAGE.md).
 
-> In-app “20 free credits / 5 per video” are **product credits in Firestore**. Google Cloud promotional credits pay for the GCP APIs above. Cursor is the IDE; Gemini and cloud infrastructure run on Google Cloud.
+> In-app “1000 free credits / 5 per video” are **product credits in Firestore**. Google Cloud promotional credits pay for the GCP APIs above. Cursor is the IDE; Gemini and cloud infrastructure run on Google Cloud.
 
 ## Architecture (high level)
 

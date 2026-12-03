@@ -6,8 +6,8 @@ import {
 } from "@/lib/schemas/lesson";
 
 describe("credit constants", () => {
-  it("awards 20 registration credits and charges 5 for video", () => {
-    expect(REGISTRATION_BONUS).toBe(20);
+  it("awards 1000 registration credits and charges 5 for video", () => {
+    expect(REGISTRATION_BONUS).toBe(1000);
     expect(VIDEO_CREDIT_COST).toBe(5);
   });
 });

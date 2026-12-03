@@ -102,4 +102,4 @@ gcloud firestore databases list --project=gdp-event-tcbkeb
 
 ## 6. Honest scope note
 
-ClassMate AI uses Google Cloud for **Gemini teaching**, **auth**, **database**, **TTS**, **video object storage**, and **Cloud Run deployment**. Application “credits” shown in the UI (20 free / 5 per video) are **product credits inside Firestore**, separate from Google Cloud billing credits. Both matter for the demo: product credits gate video generation; Google Cloud credits pay for the underlying GCP APIs.
+ClassMate AI uses Google Cloud for **Gemini teaching**, **auth**, **database**, **TTS**, **video object storage**, and **Cloud Run deployment**. Application “credits” shown in the UI (1000 free / 5 per video) are **product credits inside Firestore**, separate from Google Cloud billing credits. Both matter for the demo: product credits gate video generation; Google Cloud credits pay for the underlying GCP APIs.

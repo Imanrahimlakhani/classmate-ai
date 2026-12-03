@@ -38,8 +38,11 @@ export const config = {
     ),
   },
   credits: {
-    registrationBonus: 20,
+    registrationBonus: 1000,
     videoCost: 5,
+    /** Demo / buildathon top-up presets shown on /credits */
+    topUpPresets: [100, 250, 500, 1000] as const,
+    maxTopUpPerRequest: 1000,
   },
   video: {
     maxDurationSec: 90,

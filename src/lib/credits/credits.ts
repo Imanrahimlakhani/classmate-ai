@@ -77,6 +77,28 @@ export async function ensureUserWithBonus(
         }
       }
 
+      // One-time bump so existing demo users also get at least 1000 credits.
+      const currentCredits = Number(
+        updates.credits !== undefined ? updates.credits : (data.credits ?? 0),
+      );
+      if (!data.creditPack1000Awarded && currentCredits < REGISTRATION_BONUS) {
+        updates.credits = REGISTRATION_BONUS;
+        updates.creditPack1000Awarded = true;
+        updates.registrationBonusAwarded = true;
+        const packRef = creditTxnRef(`pack1000_${input.uid}`);
+        const packSnap = await txn.get(packRef);
+        if (!packSnap.exists) {
+          txn.set(packRef, {
+            userId: input.uid,
+            type: "MANUAL_ADJUSTMENT",
+            amount: REGISTRATION_BONUS - currentCredits,
+            balanceAfter: REGISTRATION_BONUS,
+            note: "Buildathon starter pack (1000 credits)",
+            createdAt: now,
+          });
+        }
+      }
+
       txn.set(ref, updates, { merge: true });
       const merged = { ...data, ...updates } as UserProfile;
       merged.uid = input.uid;
@@ -106,12 +128,61 @@ export async function ensureUserWithBonus(
       preferredLanguage: "en",
       learningLevel: "intermediate",
       registrationBonusAwarded: true,
+      creditPack1000Awarded: true,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
 
     txn.set(ref, created);
     return created;
+  });
+}
+
+export async function topUpCredits(
+  uid: string,
+  amount: number,
+  note = "Demo credit top-up",
+): Promise<UserProfile> {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("INVALID_AMOUNT");
+  }
+  const max = 1000;
+  if (amount > max) {
+    throw new Error("AMOUNT_TOO_LARGE");
+  }
+
+  const ref = userRef(uid);
+  const txnId = `topup_${uid}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  return adminDb.runTransaction(async (txn) => {
+    const snap = await txn.get(ref);
+    if (!snap.exists) {
+      throw new Error("USER_NOT_FOUND");
+    }
+    const data = snap.data()!;
+    const current = Number(data.credits ?? 0);
+    const balanceAfter = current + amount;
+    const nowIso = new Date().toISOString();
+
+    txn.update(ref, {
+      credits: balanceAfter,
+      updatedAt: nowIso,
+    });
+    txn.set(creditTxnRef(txnId), {
+      userId: uid,
+      type: "MANUAL_ADJUSTMENT",
+      amount,
+      balanceAfter,
+      note,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+
+    return {
+      ...(data as UserProfile),
+      uid,
+      credits: balanceAfter,
+      updatedAt: nowIso,
+    };
   });
 }
 

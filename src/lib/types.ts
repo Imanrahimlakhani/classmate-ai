@@ -50,6 +50,8 @@ export interface UserProfile {
   preferredLanguage?: string;
   learningLevel?: string;
   registrationBonusAwarded?: boolean;
+  /** One-time bump to ≥1000 credits for existing accounts */
+  creditPack1000Awarded?: boolean;
   createdAt: Date | string;
   updatedAt: Date | string;
 }

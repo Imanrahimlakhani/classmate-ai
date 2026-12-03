@@ -226,17 +226,26 @@ export async function submitFollowUp(
   lessonId: string,
   question: string,
   language?: "en" | "ur",
-): Promise<{ lessonId: string; content: LessonContent }> {
-  const res = await apiFetch<{ lesson: StoredLesson }>(
-    `/api/lessons/${lessonId}/follow-up`,
-    {
-      method: "POST",
-      body: JSON.stringify({ question, language }),
-    },
-  );
+  explanationMode: DeliveryMode = "written",
+): Promise<{
+  lessonId: string;
+  content: LessonContent;
+  generationId?: string;
+  explanationMode: DeliveryMode;
+}> {
+  const res = await apiFetch<{
+    lesson: StoredLesson;
+    generationId?: string;
+    explanationMode?: DeliveryMode;
+  }>(`/api/lessons/${lessonId}/follow-up`, {
+    method: "POST",
+    body: JSON.stringify({ question, language, explanationMode }),
+  });
   return {
     lessonId: res.lesson.lessonId,
     content: toLessonContent(res.lesson),
+    generationId: res.generationId,
+    explanationMode: res.explanationMode ?? explanationMode,
   };
 }
 

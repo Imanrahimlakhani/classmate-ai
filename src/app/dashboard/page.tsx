@@ -61,10 +61,12 @@ export default function DashboardPage() {
           <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
             <Logo href="/dashboard" size="sm" />
             <div className="flex items-center gap-3">
-              <Badge variant="default" className="gap-1.5 py-1 px-3">
-                <Coins className="h-3.5 w-3.5" aria-hidden />
-                {credits} credits
-              </Badge>
+              <Link href="/credits" aria-label="Manage credits">
+                <Badge variant="default" className="gap-1.5 py-1 px-3 hover:opacity-90">
+                  <Coins className="h-3.5 w-3.5" aria-hidden />
+                  {credits} credits
+                </Badge>
+              </Link>
               <div className="relative" ref={menuRef}>
                 <Button
                   type="button"
@@ -84,6 +86,10 @@ export default function DashboardPage() {
                     onSettings={() => {
                       setMenuOpen(false);
                       router.push("/settings");
+                    }}
+                    onCredits={() => {
+                      setMenuOpen(false);
+                      router.push("/credits");
                     }}
                     onLogout={async () => {
                       setMenuOpen(false);
@@ -153,9 +159,11 @@ export default function DashboardPage() {
 
 function ProfileMenu({
   onSettings,
+  onCredits,
   onLogout,
 }: {
   onSettings: () => void;
+  onCredits: () => void;
   onLogout: () => void;
 }) {
   return (
@@ -163,6 +171,15 @@ function ProfileMenu({
       className="absolute right-0 mt-2 w-44 rounded-2xl border border-border bg-surface py-1 card-shadow z-30"
       role="menu"
     >
+      <Link
+        href="/credits"
+        className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-background"
+        role="menuitem"
+        onClick={onCredits}
+      >
+        <Coins className="h-4 w-4" aria-hidden />
+        Add credits
+      </Link>
       <Link
         href="/settings"
         className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-background"
