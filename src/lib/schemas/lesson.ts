@@ -43,6 +43,21 @@ export const CheckQuestionSchema = z.object({
   hint: z.string().optional().or(z.literal("")),
 });
 
+export const VisualAidSchema = z.object({
+  /** Short student-facing title */
+  title: z.string().min(1),
+  /**
+   * mermaid: flowchart / timeline / number-line style diagrams
+   * svg: simple inline SVG markup for shapes / balance scales
+   */
+  kind: z.enum(["mermaid", "svg"]),
+  /** Mermaid source OR raw SVG markup (svg only, no scripts) */
+  content: z.string().min(1),
+  caption: z.string().optional().or(z.literal("")),
+  /** Optional section heading this visual belongs next to */
+  afterHeading: z.string().optional().or(z.literal("")),
+});
+
 export const LessonContentSchema = z.object({
   originalQuestion: z.string(),
   extractedQuestion: z.string().min(1),
@@ -83,6 +98,8 @@ export const LessonContentSchema = z.object({
    * Generated with every lesson so ClassMate can teach, not only answer.
    */
   checkQuestion: CheckQuestionSchema.optional(),
+  /** Whiteboard-style visuals for the written lesson (diagrams, number lines, etc.). */
+  visualAids: z.array(VisualAidSchema).default([]),
   videoScript: z.string().min(1),
   videoScenes: z.array(VideoSceneSchema).min(3),
 });
@@ -91,6 +108,7 @@ export type LessonSection = z.infer<typeof LessonSectionSchema>;
 export type SolutionStep = z.infer<typeof SolutionStepSchema>;
 export type VideoScene = z.infer<typeof VideoSceneSchema>;
 export type CheckQuestion = z.infer<typeof CheckQuestionSchema>;
+export type VisualAid = z.infer<typeof VisualAidSchema>;
 export type LessonContent = z.infer<typeof LessonContentSchema>;
 
 export const MasteryCheckResultSchema = z.object({
@@ -339,6 +357,33 @@ export function normalizeLessonContent(raw: unknown): LessonContent {
           .map((s) => String(s.narration || ""))
           .join("\n\n")
       : String(obj.finalAnswer || "Lesson");
+  }
+
+  // Normalize visual aids (drop empty / unsafe svg)
+  if (Array.isArray(obj.visualAids)) {
+    obj.visualAids = (obj.visualAids as Array<Record<string, unknown>>)
+      .map((v) => {
+        const kind = String(v.kind || "mermaid").toLowerCase() === "svg" ? "svg" : "mermaid";
+        let content = String(v.content || "").trim();
+        if (kind === "svg") {
+          // Strip scripts / event handlers for safety
+          content = content
+            .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+            .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+          if (!content.includes("<svg")) content = "";
+        }
+        return {
+          title: String(v.title || "Diagram").trim() || "Diagram",
+          kind,
+          content,
+          caption: v.caption == null ? "" : String(v.caption),
+          afterHeading: v.afterHeading == null ? "" : String(v.afterHeading),
+        };
+      })
+      .filter((v) => v.content.length > 0)
+      .slice(0, 6);
+  } else {
+    obj.visualAids = [];
   }
 
   // Build adaptive check from practiceQuestion when structured check is missing.

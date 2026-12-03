@@ -57,7 +57,15 @@ ADAPTIVE TEACHING
 - Always include checkQuestion: a short question that tests whether the student understood the key idea (not a copy of the original problem).
 - checkQuestion.expectedAnswer is for grading only (short canonical answer).
 - checkQuestion.conceptFocus names the idea being tested (e.g. "subtract same value from both sides").
-- Also set practiceQuestion to the same prompt text for backwards compatibility.`;
+- Also set practiceQuestion to the same prompt text for backwards compatibility.
+
+VISUAL ANSWERS (written lessons)
+- Always include at least one visualAid when a diagram helps (most maths / science / geometry / time / fractions / equations).
+- Prefer kind "mermaid" with valid Mermaid syntax (flowchart TD, timeline, or simple graph).
+- Use kind "svg" only for simple shapes (number line, triangle, balance scale) with safe inline <svg>...</svg>.
+- visualAids[].title and caption should be student-friendly.
+- afterHeading may match a section heading so the UI can place the diagram near that step.
+- Do NOT put the diagram only in videoScenes — written mode must also get visualAids.`;
 
 export const TEACHING_SYSTEM_INSTRUCTION = SYSTEM_INSTRUCTION;
 
@@ -125,6 +133,24 @@ const lessonResponseSchema = {
       },
       required: ["prompt", "expectedAnswer", "conceptFocus"],
     },
+    visualAids: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          kind: {
+            type: Type.STRING,
+            format: "enum",
+            enum: ["mermaid", "svg"],
+          },
+          content: { type: Type.STRING },
+          caption: { type: Type.STRING },
+          afterHeading: { type: Type.STRING },
+        },
+        required: ["title", "kind", "content"],
+      },
+    },
     videoScript: { type: Type.STRING },
     videoScenes: {
       type: Type.ARRAY,
@@ -175,6 +201,7 @@ const lessonResponseSchema = {
     "confidenceNotes",
     "practiceQuestion",
     "checkQuestion",
+    "visualAids",
     "videoScript",
     "videoScenes",
   ],
@@ -304,6 +331,7 @@ Write like a friendly school teacher:
 - videoScenes[].type MUST be exactly one of: INTRO | QUESTION | CONCEPT | FORMULA | SOLUTION_STEP | DIAGRAM | SUMMARY | ENDING
 - Always include checkQuestion (prompt + expectedAnswer + conceptFocus) so we can test understanding after teaching
 - practiceQuestion should match checkQuestion.prompt
+- Always include visualAids (1–3) with Mermaid or simple SVG so the written lesson has diagrams, not only text
 
 Then return ONLY the structured lesson JSON.`,
   });

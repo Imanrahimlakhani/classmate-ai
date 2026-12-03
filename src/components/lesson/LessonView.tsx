@@ -25,6 +25,7 @@ import { CreditConfirmModal } from "@/components/lesson/CreditConfirmModal";
 import { VideoPlayer } from "@/components/lesson/VideoPlayer";
 import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
 import { AdaptiveCheck } from "@/components/lesson/AdaptiveCheck";
+import { LessonVisualAid } from "@/components/lesson/LessonVisualAid";
 import { MicDictateButton } from "@/components/question/MicDictateButton";
 import { useSpeechDictation } from "@/hooks/useSpeechDictation";
 
@@ -169,6 +170,10 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
           <TeacherMarkdown content={content.explanationIntroduction} />
         ) : null}
 
+        {content.visualAids?.filter((v) => !v.afterHeading?.trim()).map((aid, i) => (
+          <LessonVisualAid key={`visual-top-${aid.title}-${i}`} aid={aid} />
+        ))}
+
         <div className="space-y-8">
           {sections.map((section, index) => (
             <section key={`${section.heading}-${index}`} className="space-y-2">
@@ -176,9 +181,34 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
                 {section.heading}
               </h3>
               <TeacherMarkdown content={section.body} />
+              {content.visualAids
+                ?.filter(
+                  (v) =>
+                    v.afterHeading?.trim() &&
+                    v.afterHeading.trim().toLowerCase() ===
+                      section.heading.trim().toLowerCase(),
+                )
+                .map((aid, i) => (
+                  <LessonVisualAid
+                    key={`visual-${section.heading}-${i}`}
+                    aid={aid}
+                  />
+                ))}
             </section>
           ))}
         </div>
+
+        {content.visualAids
+          ?.filter((v) => {
+            const after = v.afterHeading?.trim();
+            if (!after) return false;
+            return !sections.some(
+              (s) => s.heading.trim().toLowerCase() === after.toLowerCase(),
+            );
+          })
+          .map((aid, i) => (
+            <LessonVisualAid key={`visual-extra-${aid.title}-${i}`} aid={aid} />
+          ))}
 
         <div className="mt-8 rounded-2xl bg-primary-soft border border-blue-100 px-5 py-4">
           <p className="text-sm font-medium text-primary mb-2">Final answers</p>

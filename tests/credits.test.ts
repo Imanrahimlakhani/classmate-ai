@@ -145,6 +145,52 @@ describe("lesson schema", () => {
     expect(lesson.sections[0]?.heading).toBe("Part 1");
   });
 
+  it("keeps visualAids from the model", () => {
+    const lesson = normalizeLessonContent({
+      originalQuestion: "triangle",
+      extractedQuestion: "Find the area of a triangle",
+      inputType: "TEXT",
+      subject: "Math",
+      topic: "Geometry",
+      difficulty: "beginner",
+      teachingLevel: "middle",
+      language: "en",
+      conceptsRequired: ["area"],
+      relevantFormulas: [],
+      explanationIntroduction: "",
+      sections: [{ heading: "Area", body: "Base times height over 2." }],
+      solutionSteps: [
+        {
+          stepNumber: 1,
+          title: "Area",
+          action: "Explain",
+          explanation: "Base times height over 2.",
+        },
+      ],
+      finalAnswer: "6",
+      verificationDetails: "ok",
+      verificationStatus: "VERIFIED",
+      confidenceNotes: "ok",
+      visualAids: [
+        {
+          title: "Triangle",
+          kind: "mermaid",
+          content: "flowchart TD\nA[Base 4] --> B[Height 3]",
+          caption: "Area pieces",
+          afterHeading: "Area",
+        },
+      ],
+      videoScript: "script",
+      videoScenes: [
+        { type: "INTRO", title: "Hi", narration: "Hi", visualText: "Hi" },
+        { type: "QUESTION", title: "Q", narration: "Q", visualText: "Q" },
+        { type: "ENDING", title: "Bye", narration: "Bye", visualText: "Bye" },
+      ],
+    });
+    expect(lesson.visualAids).toHaveLength(1);
+    expect(lesson.visualAids[0]?.kind).toBe("mermaid");
+  });
+
   it("builds checkQuestion from practiceQuestion when missing", () => {
     const lesson = normalizeLessonContent({
       originalQuestion: "2x+5=15",
