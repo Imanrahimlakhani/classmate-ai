@@ -5,11 +5,17 @@ import { useRouter } from "next/navigation";
 import { Camera, FileUp, RefreshCw, ScanLine, Send } from "lucide-react";
 import { config } from "@/lib/config";
 import {
-  createLesson,
+  createLessonStreaming,
   scanWorksheet,
   type DeliveryMode,
 } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
+import {
+  AgentProcessPanel,
+  createInitialAgentSteps,
+  reduceAgentSteps,
+} from "@/components/lesson/AgentProcessPanel";
+import type { AgentStepState } from "@/lib/agent/progress";
 
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -60,6 +66,8 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
   const [submitting, setSubmitting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [agentSteps, setAgentSteps] = useState<AgentStepState[] | null>(null);
+  const [agentStatus, setAgentStatus] = useState<string | null>(null);
 
   function clearImage() {
     setImagePreview(null);
@@ -112,18 +120,38 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
     }
     setError(null);
     setSubmitting(true);
+    setAgentSteps(createInitialAgentSteps());
+    setAgentStatus("ClassMate AI agent is working…");
     try {
-      const { lessonId } = await createLesson({
-        question: trimmed || "See attached image",
-        explanationMode: mode,
-        language,
-        inputType: imagePreview ? inputType : "TEXT",
-        imageBase64: imagePreview ? dataUrlToBase64(imagePreview) : undefined,
-        mimeType: imageMime ?? undefined,
-      });
+      const { lessonId } = await createLessonStreaming(
+        {
+          question: trimmed || "See attached image",
+          explanationMode: mode,
+          language,
+          inputType: imagePreview ? inputType : "TEXT",
+          imageBase64: imagePreview ? dataUrlToBase64(imagePreview) : undefined,
+          mimeType: imageMime ?? undefined,
+        },
+        (event) => {
+          if (event.type === "status") {
+            setAgentStatus(event.message);
+            return;
+          }
+          if (event.type === "step") {
+            setAgentSteps((prev) =>
+              reduceAgentSteps(prev ?? createInitialAgentSteps(), event),
+            );
+            return;
+          }
+          if (event.type === "complete") {
+            setAgentStatus("Lesson ready — opening…");
+          }
+        },
+      );
       router.push(`/lesson/${lessonId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start lesson.");
+      setAgentStatus(null);
     } finally {
       setSubmitting(false);
     }
@@ -292,7 +320,16 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
         </p>
       ) : null}
 
-      {error ? (
+      {agentSteps ? (
+        <AgentProcessPanel
+          steps={agentSteps}
+          statusMessage={agentStatus}
+          error={error}
+          open
+        />
+      ) : null}
+
+      {error && !agentSteps ? (
         <p className="text-sm text-red-600" role="alert">
           {error}
         </p>

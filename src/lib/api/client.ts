@@ -198,6 +198,72 @@ export async function createLesson(
   return { lessonId: res.lesson.lessonId };
 }
 
+export async function createLessonStreaming(
+  payload: CreateLessonPayload,
+  onEvent: (event: import("@/lib/agent/progress").AgentProgressEvent) => void,
+): Promise<{ lessonId: string }> {
+  const headers = await authHeaders({
+    "Content-Type": "application/json",
+    Accept: "text/event-stream",
+  });
+  const res = await fetch("/api/lessons/stream", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    let message = res.statusText || "Request failed";
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) message = data.error;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(message, res.status);
+  }
+
+  if (!res.body) {
+    throw new ApiError("No progress stream from server.", 500);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let lessonId: string | undefined;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const chunks = buffer.split("\n\n");
+    buffer = chunks.pop() || "";
+    for (const chunk of chunks) {
+      const line = chunk
+        .split("\n")
+        .map((l) => l.trim())
+        .find((l) => l.startsWith("data:"));
+      if (!line) continue;
+      const json = line.replace(/^data:\s?/, "");
+      try {
+        const event = JSON.parse(json) as import("@/lib/agent/progress").AgentProgressEvent;
+        onEvent(event);
+        if (event.type === "complete") lessonId = event.lessonId;
+        if (event.type === "error") {
+          throw new ApiError(event.message, 500);
+        }
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+      }
+    }
+  }
+
+  if (!lessonId) {
+    throw new ApiError("Lesson stream ended without a result.", 500);
+  }
+  return { lessonId };
+}
+
 export type WorksheetSummary = {
   worksheetId: string;
   title: string;

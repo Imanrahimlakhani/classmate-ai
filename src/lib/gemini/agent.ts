@@ -7,6 +7,10 @@ import {
 } from "@/lib/schemas/lesson";
 import { MAX_TOOL_ITERATIONS } from "@/lib/config";
 import type { ExplanationMode, InputType, PreferredLanguage } from "@/lib/types";
+import {
+  summarizeToolUse,
+  type AgentProgressHandler,
+} from "@/lib/agent/progress";
 
 export const SYSTEM_INSTRUCTION = `You are ClassMate AI — a warm, patient school teacher sitting next to a student.
 
@@ -250,13 +254,25 @@ export async function runTeachingAgent(input: {
   inputType: InputType;
   explanationMode: ExplanationMode;
   learningLevel?: string;
+  onProgress?: AgentProgressHandler;
 }): Promise<LessonContent> {
   const ai = getGenAI();
   const model = getGeminiModelName();
+  const report = input.onProgress;
 
   const userParts: Array<
     { text: string } | { inlineData: { data: string; mimeType: string } }
   > = [];
+
+  const hasImage = Boolean(input.imageBase64 && input.mimeType);
+  report?.({
+    type: "step",
+    id: "understand",
+    status: "active",
+    detail: hasImage
+      ? "Gemini Vision is analysing the uploaded photograph."
+      : "Reading your typed question.",
+  });
 
   if (input.imageBase64 && input.mimeType) {
     userParts.push({
@@ -305,8 +321,17 @@ Then return ONLY the structured lesson JSON.`,
   ];
 
   let finalText = "";
+  let sawSolveTool = false;
+  let sawPlanTool = false;
 
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
+    if (i === 0) {
+      report?.({
+        type: "status",
+        message: "ClassMate AI agent is working…",
+      });
+    }
+
     const response = await ai.models.generateContent({
       model,
       contents,
@@ -324,6 +349,23 @@ Then return ONLY the structured lesson JSON.`,
     const functionCallParts = modelParts.filter((part) => part.functionCall);
 
     if (functionCallParts.length > 0) {
+      if (i === 0) {
+        report?.({
+          type: "step",
+          id: "understand",
+          status: "completed",
+          detail: hasImage
+            ? "Photograph read. Moving on to lesson planning."
+            : "Question understood.",
+        });
+        report?.({
+          type: "step",
+          id: "plan",
+          status: "active",
+          detail: "Identifying topic and concepts needed.",
+        });
+      }
+
       contents.push({
         role: "model",
         parts: modelParts.map((part) => {
@@ -346,10 +388,64 @@ Then return ONLY the structured lesson JSON.`,
           args?: Record<string, unknown>;
           id?: string;
         };
-        const result = await executeTool(
-          String(call.name),
-          (call.args || {}) as Record<string, unknown>,
-        );
+        const toolName = String(call.name || "tool");
+        const args = (call.args || {}) as Record<string, unknown>;
+        const result = await executeTool(toolName, args);
+        const summary = summarizeToolUse(toolName, args, result);
+
+        const isPlan = toolName === "lesson_planner_notes";
+        const isSolve = [
+          "calculator",
+          "symbolic_math",
+          "symbolicMath",
+          "verify_arithmetic",
+          "verifyArithmetic",
+          "answer_verifier_notes",
+        ].includes(toolName);
+
+        if (isPlan) {
+          sawPlanTool = true;
+          report?.({
+            type: "step",
+            id: "plan",
+            status: "active",
+            detail: summary,
+            tool: { name: toolName, summary },
+          });
+        } else if (isSolve) {
+          if (!sawSolveTool) {
+            report?.({
+              type: "step",
+              id: "plan",
+              status: "completed",
+              detail: sawPlanTool
+                ? "Lesson plan ready."
+                : "Topic scoped; starting calculations.",
+            });
+            report?.({
+              type: "step",
+              id: "solve",
+              status: "active",
+              detail: "Running calculation and verification tools.",
+            });
+          }
+          sawSolveTool = true;
+          report?.({
+            type: "step",
+            id: "solve",
+            status: "active",
+            detail: summary,
+            tool: { name: toolName, summary },
+          });
+        } else {
+          report?.({
+            type: "step",
+            id: "understand",
+            status: "active",
+            tool: { name: toolName, summary },
+          });
+        }
+
         toolParts.push({
           functionResponse: {
             name: call.name,
@@ -366,6 +462,32 @@ Then return ONLY the structured lesson JSON.`,
     finalText = extractText(response);
     break;
   }
+
+  report?.({
+    type: "step",
+    id: "understand",
+    status: "completed",
+  });
+  report?.({
+    type: "step",
+    id: "plan",
+    status: "completed",
+    detail: sawPlanTool ? undefined : "Concepts identified for teaching.",
+  });
+  report?.({
+    type: "step",
+    id: "solve",
+    status: sawSolveTool ? "completed" : "completed",
+    detail: sawSolveTool
+      ? "Tools finished; preparing the student-facing lesson."
+      : "Solution checked; preparing the student-facing lesson.",
+  });
+  report?.({
+    type: "step",
+    id: "explain",
+    status: "active",
+    detail: "Writing a teacher-style explanation for you.",
+  });
 
   const attemptParse = async (raw: string, allowRetry: boolean) => {
     try {
@@ -433,9 +555,46 @@ ${raw}`,
         responseSchema: lessonResponseSchema,
       },
     });
-    return await attemptParse(extractText(structured), true);
+    const lesson = await attemptParse(extractText(structured), true);
+    report?.({
+      type: "step",
+      id: "explain",
+      status: "completed",
+      detail: `${lesson.subject} · ${lesson.topic} · ${lesson.teachingLevel}`,
+    });
+    if (lesson.checkQuestion?.prompt) {
+      report?.({
+        type: "step",
+        id: "check",
+        status: "completed",
+        detail: `Ready: ${lesson.checkQuestion.conceptFocus}`,
+      });
+    } else {
+      report?.({
+        type: "step",
+        id: "check",
+        status: "skipped",
+        detail: "No separate check question for this item.",
+      });
+    }
+    return lesson;
   } catch (error) {
     if (!finalText) throw error;
-    return attemptParse(finalText, true);
+    const lesson = await attemptParse(finalText, true);
+    report?.({
+      type: "step",
+      id: "explain",
+      status: "completed",
+      detail: `${lesson.subject} · ${lesson.topic}`,
+    });
+    report?.({
+      type: "step",
+      id: "check",
+      status: lesson.checkQuestion?.prompt ? "completed" : "skipped",
+      detail: lesson.checkQuestion?.conceptFocus
+        ? `Ready: ${lesson.checkQuestion.conceptFocus}`
+        : undefined,
+    });
+    return lesson;
   }
 }

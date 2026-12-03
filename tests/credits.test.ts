@@ -5,6 +5,11 @@ import {
   normalizeLessonContent,
 } from "@/lib/schemas/lesson";
 import { WorksheetExtractSchema } from "@/lib/schemas/worksheet";
+import {
+  createInitialAgentSteps,
+} from "@/components/lesson/AgentProcessPanel";
+import { summarizeToolUse } from "@/lib/agent/progress";
+import { reduceAgentSteps } from "@/components/lesson/AgentProcessPanel";
 
 describe("credit constants", () => {
   it("awards 1000 registration credits and charges 5 for video", () => {
@@ -25,6 +30,39 @@ describe("worksheet extract schema", () => {
       ],
     });
     expect(parsed.questions).toHaveLength(2);
+  });
+});
+
+describe("agent progress panel", () => {
+  it("summarizes calculator tool use without dumping internals", () => {
+    expect(
+      summarizeToolUse(
+        "calculator",
+        { expression: "2*5" },
+        { result: 10 },
+      ),
+    ).toBe("2*5 → 10");
+  });
+
+  it("marks understand completed when solve becomes active", () => {
+    let steps = createInitialAgentSteps();
+    steps = reduceAgentSteps(steps, {
+      type: "step",
+      id: "understand",
+      status: "active",
+    });
+    steps = reduceAgentSteps(steps, {
+      type: "step",
+      id: "solve",
+      status: "active",
+      detail: "Running tools",
+      tool: { name: "calculator", summary: "3+1 → 4" },
+    });
+    expect(steps.find((s) => s.id === "understand")?.status).toBe("completed");
+    expect(steps.find((s) => s.id === "solve")?.status).toBe("active");
+    expect(steps.find((s) => s.id === "solve")?.tools?.[0]?.name).toBe(
+      "calculator",
+    );
   });
 });
 
