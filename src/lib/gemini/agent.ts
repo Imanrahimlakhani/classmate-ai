@@ -172,10 +172,11 @@ function extractText(response: {
 
 function unescapeLiteralNewlines(value: string): string {
   // Fix model/storage cases where "\\n" was stored as two characters.
+  // Do NOT rewrite \\t or \\n when followed by a letter — that breaks LaTeX
+  // commands like \text, \times, \neq, \nu, \nabla.
   return value
     .replace(/\\r\\n/g, "\n")
-    .replace(/\\n/g, "\n")
-    .replace(/\\t/g, "\t");
+    .replace(/\\n(?![a-zA-Z])/g, "\n");
 }
 
 function cleanLessonStrings<T>(value: T): T {
