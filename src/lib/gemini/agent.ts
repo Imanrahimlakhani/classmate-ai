@@ -59,8 +59,16 @@ const lessonResponseSchema = {
     inputType: { type: Type.STRING },
     subject: { type: Type.STRING },
     topic: { type: Type.STRING },
-    difficulty: { type: Type.STRING },
-    teachingLevel: { type: Type.STRING },
+    difficulty: {
+      type: Type.STRING,
+      format: "enum",
+      enum: ["beginner", "intermediate", "advanced"],
+    },
+    teachingLevel: {
+      type: Type.STRING,
+      format: "enum",
+      enum: ["primary", "middle", "high", "university"],
+    },
     language: { type: Type.STRING },
     conceptsRequired: { type: Type.ARRAY, items: { type: Type.STRING } },
     relevantFormulas: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -103,7 +111,20 @@ const lessonResponseSchema = {
       items: {
         type: Type.OBJECT,
         properties: {
-          type: { type: Type.STRING },
+          type: {
+            type: Type.STRING,
+            format: "enum",
+            enum: [
+              "INTRO",
+              "QUESTION",
+              "CONCEPT",
+              "FORMULA",
+              "SOLUTION_STEP",
+              "DIAGRAM",
+              "SUMMARY",
+              "ENDING",
+            ],
+          },
           title: { type: Type.STRING },
           narration: { type: Type.STRING },
           visualText: { type: Type.STRING },
@@ -230,6 +251,8 @@ Write like a friendly school teacher:
 - Few redundant steps
 - No textbook filler
 - finalAnswer should be clean Markdown (real newlines, not \\n characters)
+- teachingLevel MUST be exactly one of: primary | middle | high | university
+- videoScenes[].type MUST be exactly one of: INTRO | QUESTION | CONCEPT | FORMULA | SOLUTION_STEP | DIAGRAM | SUMMARY | ENDING
 
 Then return ONLY the structured lesson JSON.`,
   });

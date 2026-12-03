@@ -90,4 +90,58 @@ describe("lesson schema", () => {
     expect(lesson.sections.length).toBeGreaterThan(0);
     expect(lesson.sections[0]?.heading).toBe("Part 1");
   });
+
+  it("coerces free-form teachingLevel and scene types from Gemini", () => {
+    const lesson = normalizeLessonContent({
+      originalQuestion: "q",
+      extractedQuestion: "q",
+      inputType: "TEXT",
+      subject: "Math",
+      topic: "Time",
+      difficulty: "medium",
+      teachingLevel: "Middle School",
+      language: "en",
+      conceptsRequired: [],
+      relevantFormulas: [],
+      explanationIntroduction: "",
+      sections: [{ heading: "Part 1", body: "Work it out." }],
+      solutionSteps: [
+        {
+          stepNumber: 1,
+          title: "Part 1",
+          action: "Explain",
+          explanation: "Work it out.",
+        },
+      ],
+      finalAnswer: "2 hours",
+      verificationDetails: "ok",
+      verificationStatus: "verified",
+      confidenceNotes: "ok",
+      videoScript: "script",
+      videoScenes: [
+        { type: "Intro", title: "Hi", narration: "Hi", visualText: "Hi" },
+        {
+          type: "solution",
+          title: "Work",
+          narration: "Work",
+          visualText: "Work",
+        },
+        {
+          type: "Conclusion",
+          title: "Done",
+          narration: "Done",
+          visualText: "Done",
+        },
+      ],
+    });
+
+    expect(lesson.teachingLevel).toBe("middle");
+    expect(lesson.difficulty).toBe("intermediate");
+    expect(lesson.verificationStatus).toBe("VERIFIED");
+    expect(lesson.videoScenes.map((s) => s.type)).toEqual([
+      "INTRO",
+      "SOLUTION_STEP",
+      "SUMMARY",
+    ]);
+  });
 });

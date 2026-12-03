@@ -82,6 +82,89 @@ export const solutionStepSchema = SolutionStepSchema;
 export const videoSceneSchema = VideoSceneSchema;
 export const lessonContentSchema = LessonContentSchema;
 
+const SCENE_TYPES = [
+  "INTRO",
+  "QUESTION",
+  "CONCEPT",
+  "FORMULA",
+  "SOLUTION_STEP",
+  "DIAGRAM",
+  "SUMMARY",
+  "ENDING",
+] as const;
+
+function coerceTeachingLevel(value: unknown, difficulty?: unknown): string {
+  const raw = String(value || "").toLowerCase();
+  if (raw.includes("prim") || raw.includes("elementary") || raw.includes("grade 1") || raw.includes("grade 2") || raw.includes("grade 3") || raw.includes("grade 4") || raw.includes("grade 5")) {
+    return "primary";
+  }
+  if (raw.includes("middle") || raw.includes("junior") || raw.includes("grade 6") || raw.includes("grade 7") || raw.includes("grade 8")) {
+    return "middle";
+  }
+  if (raw.includes("high") || raw.includes("secondary") || raw.includes("grade 9") || raw.includes("grade 10") || raw.includes("grade 11") || raw.includes("grade 12") || raw.includes("a-level") || raw.includes("o-level")) {
+    return "high";
+  }
+  if (raw.includes("univ") || raw.includes("college") || raw.includes("undergrad") || raw.includes("tertiary")) {
+    return "university";
+  }
+  if (raw === "primary" || raw === "middle" || raw === "high" || raw === "university") {
+    return raw;
+  }
+  const d = String(difficulty || "intermediate").toLowerCase();
+  if (d === "beginner" || d === "easy") return "primary";
+  if (d === "advanced" || d === "hard") return "high";
+  return "middle";
+}
+
+function coerceSceneType(value: unknown, index: number, total: number): string {
+  const raw = String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+
+  if ((SCENE_TYPES as readonly string[]).includes(raw)) return raw;
+
+  if (raw.includes("INTRO") || raw.includes("OPEN") || raw.includes("WELCOME")) {
+    return "INTRO";
+  }
+  if (raw.includes("QUESTION") || raw.includes("PROBLEM") || raw.includes("PROMPT")) {
+    return "QUESTION";
+  }
+  if (raw.includes("CONCEPT") || raw.includes("THEORY") || raw.includes("IDEA")) {
+    return "CONCEPT";
+  }
+  if (raw.includes("FORMULA") || raw.includes("EQUATION")) {
+    return "FORMULA";
+  }
+  if (
+    raw.includes("SOLUTION") ||
+    raw.includes("STEP") ||
+    raw.includes("WORK") ||
+    raw.includes("CALC")
+  ) {
+    return "SOLUTION_STEP";
+  }
+  if (raw.includes("DIAGRAM") || raw.includes("FIGURE") || raw.includes("GRAPH")) {
+    return "DIAGRAM";
+  }
+  if (
+    raw.includes("SUMMARY") ||
+    raw.includes("RECAP") ||
+    raw.includes("REVIEW") ||
+    raw.includes("CONCLUSION")
+  ) {
+    return "SUMMARY";
+  }
+  if (raw.includes("END") || raw.includes("CLOSE") || raw.includes("BYE")) {
+    return "ENDING";
+  }
+
+  if (index === 0) return "INTRO";
+  if (index === total - 1) return "ENDING";
+  if (index === 1) return "QUESTION";
+  return "SOLUTION_STEP";
+}
+
 export function normalizeLessonContent(raw: unknown): LessonContent {
   const obj = (raw && typeof raw === "object" ? { ...(raw as object) } : {}) as Record<
     string,
@@ -89,15 +172,17 @@ export function normalizeLessonContent(raw: unknown): LessonContent {
   >;
 
   // Map older difficulty labels
-  if (obj.difficulty === "easy") obj.difficulty = "beginner";
-  if (obj.difficulty === "medium") obj.difficulty = "intermediate";
-  if (obj.difficulty === "hard") obj.difficulty = "advanced";
-
-  if (!obj.teachingLevel) {
-    const d = String(obj.difficulty || "intermediate");
-    obj.teachingLevel =
-      d === "beginner" ? "primary" : d === "advanced" ? "high" : "middle";
+  const difficultyRaw = String(obj.difficulty || "").toLowerCase();
+  if (difficultyRaw === "easy") obj.difficulty = "beginner";
+  else if (difficultyRaw === "medium") obj.difficulty = "intermediate";
+  else if (difficultyRaw === "hard") obj.difficulty = "advanced";
+  else if (
+    !["beginner", "intermediate", "advanced"].includes(difficultyRaw)
+  ) {
+    obj.difficulty = "intermediate";
   }
+
+  obj.teachingLevel = coerceTeachingLevel(obj.teachingLevel, obj.difficulty);
 
   // Build sections from legacy solutionSteps if missing
   if (!Array.isArray(obj.sections) || (obj.sections as unknown[]).length === 0) {
@@ -145,6 +230,83 @@ export function normalizeLessonContent(raw: unknown): LessonContent {
   }
   if (typeof obj.confidenceNotes !== "string") {
     obj.confidenceNotes = "";
+  }
+
+  const inputType = String(obj.inputType || "TEXT").toUpperCase();
+  obj.inputType = ["TEXT", "CAMERA", "UPLOAD"].includes(inputType)
+    ? inputType
+    : "TEXT";
+
+  const verification = String(obj.verificationStatus || "UNVERIFIED")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+  obj.verificationStatus = [
+    "VERIFIED",
+    "PARTIALLY_VERIFIED",
+    "NEEDS_CLARIFICATION",
+    "UNVERIFIED",
+  ].includes(verification)
+    ? verification
+    : "UNVERIFIED";
+
+  if (Array.isArray(obj.videoScenes)) {
+    const scenes = obj.videoScenes as Array<Record<string, unknown>>;
+    obj.videoScenes = scenes.map((scene, index) => ({
+      ...scene,
+      type: coerceSceneType(scene.type, index, scenes.length),
+      title: String(scene.title || `Scene ${index + 1}`),
+      narration: String(scene.narration || scene.visualText || scene.title || "Let's continue."),
+      visualText: String(scene.visualText || scene.title || "ClassMate AI"),
+      formula:
+        scene.formula === undefined || scene.formula === null
+          ? undefined
+          : String(scene.formula),
+      durationHintSec:
+        typeof scene.durationHintSec === "number" && scene.durationHintSec > 0
+          ? scene.durationHintSec
+          : undefined,
+    }));
+  }
+
+  if (!Array.isArray(obj.videoScenes) || (obj.videoScenes as unknown[]).length < 3) {
+    const sections = Array.isArray(obj.sections)
+      ? (obj.sections as Array<Record<string, unknown>>)
+      : [];
+    obj.videoScenes = [
+      {
+        type: "INTRO",
+        title: "Let's learn together",
+        narration: "Hi! Let's work through this question together.",
+        visualText: "ClassMate AI",
+      },
+      {
+        type: "QUESTION",
+        title: "The question",
+        narration: String(obj.extractedQuestion || obj.originalQuestion || "Here is the question."),
+        visualText: String(obj.extractedQuestion || obj.originalQuestion || "Question"),
+      },
+      ...sections.slice(0, 4).map((section, index) => ({
+        type: "SOLUTION_STEP",
+        title: String(section.heading || `Step ${index + 1}`),
+        narration: String(section.body || "").slice(0, 400),
+        visualText: String(section.heading || `Step ${index + 1}`),
+      })),
+      {
+        type: "ENDING",
+        title: "Final answer",
+        narration: String(obj.finalAnswer || "That's the answer."),
+        visualText: String(obj.finalAnswer || "Done"),
+      },
+    ];
+  }
+
+  if (!obj.videoScript) {
+    obj.videoScript = Array.isArray(obj.videoScenes)
+      ? (obj.videoScenes as Array<Record<string, unknown>>)
+          .map((s) => String(s.narration || ""))
+          .join("\n\n")
+      : String(obj.finalAnswer || "Lesson");
   }
 
   return LessonContentSchema.parse(obj);
