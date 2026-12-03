@@ -172,11 +172,25 @@ function extractText(response: {
 
 function unescapeLiteralNewlines(value: string): string {
   // Fix model/storage cases where "\\n" was stored as two characters.
-  // Do NOT rewrite \\t or \\n when followed by a letter — that breaks LaTeX
-  // commands like \text, \times, \neq, \nu, \nabla.
-  return value
+  // Protect math spans first so LaTeX commands (\text, \times, \neq, …) survive.
+  const slots: string[] = [];
+  const protectedValue = value.replace(
+    /(\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/g,
+    (match) => {
+      const i = slots.length;
+      slots.push(match);
+      return `\u0000MATH${i}\u0000`;
+    },
+  );
+
+  const unescaped = protectedValue
     .replace(/\\r\\n/g, "\n")
-    .replace(/\\n(?![a-zA-Z])/g, "\n");
+    .replace(/\\n/g, "\n")
+    .replace(/\\t/g, "\t");
+
+  return unescaped.replace(/\u0000MATH(\d+)\u0000/g, (_, index: string) => {
+    return slots[Number(index)] ?? "";
+  });
 }
 
 function cleanLessonStrings<T>(value: T): T {
