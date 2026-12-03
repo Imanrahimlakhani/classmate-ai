@@ -37,8 +37,16 @@ export async function POST(
   }
 
   const generation = genSnap.data()!;
-  if (["COMPLETED", "RENDERING", "UPLOADING"].includes(generation.status)) {
+  // Allow retry when a previous attempt died after marking UPLOADING.
+  if (["COMPLETED", "RENDERING"].includes(generation.status)) {
     return NextResponse.json({ ok: true, status: generation.status });
+  }
+  if (generation.status === "UPLOADING") {
+    const updatedAt = Date.parse(String(generation.updatedAt || generation.completedAt || 0));
+    const stuckMs = Date.now() - (Number.isFinite(updatedAt) ? updatedAt : 0);
+    if (stuckMs < 2 * 60 * 1000) {
+      return NextResponse.json({ ok: true, status: generation.status });
+    }
   }
 
   try {

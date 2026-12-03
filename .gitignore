@@ -36,6 +36,11 @@ yarn-error.log*
 .env.*.local
 !.env.example
 
+# local service-account keys
+/secrets/
+*-key.json
+scripts-gcs-sign-test.mjs
+
 # vercel
 .vercel
 

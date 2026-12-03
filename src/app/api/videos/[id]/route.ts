@@ -34,9 +34,10 @@ export async function GET(
       error instanceof Error ? error.message : "Failed to load video status.";
     return NextResponse.json(
       {
-        error: detail.includes("sign") || detail.includes("client_email")
-          ? "Video is ready but playback URL could not be signed yet. Please retry."
-          : detail,
+        error:
+          /sign|client_email|credentials|authentication/i.test(detail)
+            ? "Video is ready but playback URL could not be signed yet. Please retry."
+            : detail,
       },
       { status: 500 },
     );
