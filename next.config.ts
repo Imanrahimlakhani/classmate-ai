@@ -1,9 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  serverExternalPackages: [
+    "firebase-admin",
+    "@google-cloud/storage",
+    "@google-cloud/text-to-speech",
+    "nerdamer",
+    "sharp",
+  ],
   turbopack: {
     rules: {
       "*.css": {

@@ -1,0 +1,278 @@
+import { getClientAuth } from "@/lib/firebase/client";
+import type { LessonContent } from "@/lib/schemas/lesson";
+import type { UserProfile } from "@/lib/types";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public body?: unknown,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export async function getIdToken(forceRefresh = false): Promise<string> {
+  const user = getClientAuth().currentUser;
+  if (!user) {
+    throw new ApiError("Not signed in", 401);
+  }
+  return user.getIdToken(forceRefresh);
+}
+
+export async function authHeaders(
+  extra?: HeadersInit,
+): Promise<Record<string, string>> {
+  const token = await getIdToken();
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+  };
+  if (extra) {
+    const normalized = new Headers(extra);
+    normalized.forEach((value, key) => {
+      headers[key] = value;
+    });
+  }
+  return headers;
+}
+
+export async function apiFetch<T = unknown>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const isFormData = init.body instanceof FormData;
+  const headers = await authHeaders(
+    isFormData
+      ? undefined
+      : {
+          "Content-Type": "application/json",
+          ...((init.headers as object) ?? {}),
+        },
+  );
+
+  if (!isFormData && init.headers) {
+    const extra = new Headers(init.headers);
+    extra.forEach((value, key) => {
+      headers[key] = value;
+    });
+  }
+
+  const res = await fetch(path, {
+    ...init,
+    headers,
+  });
+
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+
+  if (!res.ok) {
+    const message =
+      typeof data === "object" &&
+      data !== null &&
+      "error" in data &&
+      typeof (data as { error: unknown }).error === "string"
+        ? (data as { error: string }).error
+        : res.statusText || "Request failed";
+    throw new ApiError(message, res.status, data);
+  }
+
+  return data as T;
+}
+
+export type DeliveryMode = "written" | "video";
+
+export interface LessonSummary {
+  lessonId: string;
+  createdAt: string;
+  updatedAt?: string;
+  originalQuestion: string;
+  subject: string;
+  topic: string;
+  difficulty: string;
+  language?: string;
+}
+
+export interface CreateLessonPayload {
+  question: string;
+  explanationMode: DeliveryMode;
+  language: "en" | "ur";
+  inputType: "TEXT" | "CAMERA" | "UPLOAD";
+  imageBase64?: string;
+  mimeType?: string;
+}
+
+export interface LessonDetailResponse {
+  lessonId: string;
+  userId: string;
+  createdAt: string;
+  updatedAt: string;
+  content: LessonContent;
+  videoGeneration?: {
+    generationId: string;
+    status: string;
+    videoUrl?: string;
+    signedUrl?: string;
+    errorMessage?: string;
+  } | null;
+}
+
+type StoredLesson = LessonContent & {
+  lessonId: string;
+  userId: string;
+  createdAt: string;
+  updatedAt: string;
+  parentLessonId?: string;
+  clarificationNeeded?: boolean;
+};
+
+function toLessonContent(raw: StoredLesson): LessonContent {
+  const {
+    lessonId: _id,
+    userId: _uid,
+    createdAt: _c,
+    updatedAt: _u,
+    parentLessonId: _p,
+    clarificationNeeded: _cl,
+    ...content
+  } = raw;
+  return content as LessonContent;
+}
+
+function normalizeLesson(
+  raw: StoredLesson,
+  videos?: Array<Record<string, unknown>>,
+): LessonDetailResponse {
+  const latestVideo = videos?.length
+    ? [...videos].sort(
+        (a, b) =>
+          String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")),
+      )[0]
+    : undefined;
+
+  return {
+    lessonId: raw.lessonId,
+    userId: raw.userId,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    content: toLessonContent(raw),
+    videoGeneration: latestVideo
+      ? {
+          generationId: String(
+            latestVideo.generationId ?? latestVideo.id ?? "",
+          ),
+          status: String(latestVideo.status ?? "QUEUED"),
+          videoUrl: latestVideo.videoUrl as string | undefined,
+          signedUrl: latestVideo.signedUrl as string | undefined,
+          errorMessage: latestVideo.errorMessage as string | undefined,
+        }
+      : null,
+  };
+}
+
+export async function ensureUser(): Promise<UserProfile> {
+  const res = await apiFetch<{ profile: UserProfile }>("/api/auth/ensure-user", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+  return res.profile;
+}
+
+export async function createLesson(
+  payload: CreateLessonPayload,
+): Promise<{ lessonId: string }> {
+  const res = await apiFetch<{ lesson: StoredLesson }>("/api/lessons", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return { lessonId: res.lesson.lessonId };
+}
+
+export async function listLessons(): Promise<{ lessons: LessonSummary[] }> {
+  const res = await apiFetch<{ lessons: StoredLesson[] }>("/api/lessons");
+  return {
+    lessons: (res.lessons ?? []).map((lesson) => ({
+      lessonId: lesson.lessonId,
+      createdAt: lesson.createdAt,
+      updatedAt: lesson.updatedAt,
+      originalQuestion: lesson.originalQuestion,
+      subject: lesson.subject,
+      topic: lesson.topic,
+      difficulty: lesson.difficulty,
+      language: lesson.language,
+    })),
+  };
+}
+
+export async function getLesson(id: string): Promise<LessonDetailResponse> {
+  const res = await apiFetch<{
+    lesson: StoredLesson;
+    videos?: Array<Record<string, unknown>>;
+  }>(`/api/lessons/${id}`);
+  return normalizeLesson(res.lesson, res.videos);
+}
+
+export async function submitFollowUp(
+  lessonId: string,
+  question: string,
+  language?: "en" | "ur",
+): Promise<{ lessonId: string; content: LessonContent }> {
+  const res = await apiFetch<{ lesson: StoredLesson }>(
+    `/api/lessons/${lessonId}/follow-up`,
+    {
+      method: "POST",
+      body: JSON.stringify({ question, language }),
+    },
+  );
+  return {
+    lessonId: res.lesson.lessonId,
+    content: toLessonContent(res.lesson),
+  };
+}
+
+export async function requestVideoGeneration(payload: {
+  lessonId: string;
+  clientRequestId: string;
+}): Promise<{ generationId: string; status?: string }> {
+  const res = await apiFetch<{
+    generationId?: string;
+    generation?: { generationId?: string; id?: string };
+    status?: string;
+  }>("/api/videos/generate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  const generationId =
+    res.generationId ??
+    res.generation?.generationId ??
+    res.generation?.id ??
+    "";
+  return { generationId, status: res.status };
+}
+
+export async function getVideoGeneration(generationId: string): Promise<{
+  generationId: string;
+  status: string;
+  videoUrl?: string;
+  signedUrl?: string;
+  errorMessage?: string;
+}> {
+  const res = await apiFetch<{
+    generation: Record<string, unknown>;
+  }>(`/api/videos/${generationId}`);
+  const g = res.generation;
+  return {
+    generationId: String(g.generationId ?? g.id ?? generationId),
+    status: String(g.status ?? "QUEUED"),
+    videoUrl: g.videoUrl as string | undefined,
+    signedUrl: g.signedUrl as string | undefined,
+    errorMessage: g.errorMessage as string | undefined,
+  };
+}

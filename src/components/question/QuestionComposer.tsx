@@ -1,0 +1,257 @@
+"use client";
+
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
+import { Camera, FileUp, RefreshCw, Send } from "lucide-react";
+import { config } from "@/lib/config";
+import { createLesson, type DeliveryMode } from "@/lib/api/client";
+import { cn } from "@/lib/utils";
+
+const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+import { useAuth } from "@/components/providers/AuthProvider";
+import { Button } from "@/components/ui/Button";
+import { Textarea } from "@/components/ui/Textarea";
+import { Badge } from "@/components/ui/Badge";
+import { CameraCapture, type CapturedImage } from "@/components/question/CameraCapture";
+
+type Lang = "en" | "ur";
+
+export interface QuestionComposerProps {
+  className?: string;
+}
+
+function dataUrlToBase64(dataUrl: string): string {
+  const comma = dataUrl.indexOf(",");
+  return comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+}
+
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Could not read file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function QuestionComposer({ className }: QuestionComposerProps) {
+  const router = useRouter();
+  const { preferredLanguage, setPreferredLanguageLocal, credits } = useAuth();
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const [question, setQuestion] = useState("");
+  const [mode, setMode] = useState<DeliveryMode>("written");
+  const [language, setLanguage] = useState<Lang>(preferredLanguage);
+
+  useEffect(() => {
+    setLanguage(preferredLanguage);
+  }, [preferredLanguage]);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [imageMime, setImageMime] = useState<string | null>(null);
+  const [inputType, setInputType] = useState<"TEXT" | "CAMERA" | "UPLOAD">(
+    "TEXT",
+  );
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function clearImage() {
+    setImagePreview(null);
+    setImageMime(null);
+    setInputType("TEXT");
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  function handleCamera(image: CapturedImage) {
+    setImagePreview(image.dataUrl);
+    setImageMime(image.mimeType);
+    setInputType("CAMERA");
+  }
+
+  async function handleFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!ALLOWED_IMAGE_MIME.has(file.type)) {
+      setError("Please upload a JPEG, PNG, or WebP image.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError("Image is too large. Maximum size is 8 MB.");
+      return;
+    }
+    setError(null);
+    const dataUrl = await fileToDataUrl(file);
+    setImagePreview(dataUrl);
+    setImageMime(file.type);
+    setInputType("UPLOAD");
+  }
+
+  function toggleLanguage() {
+    const next: Lang = language === "en" ? "ur" : "en";
+    setLanguage(next);
+    setPreferredLanguageLocal(next);
+  }
+
+  async function handleSubmit() {
+    const trimmed = question.trim();
+    if (!trimmed && !imagePreview) {
+      setError("Add a question or attach an image.");
+      return;
+    }
+    if (mode === "video" && credits < config.credits.videoCost) {
+      setError(
+        `Video mode needs ${config.credits.videoCost} credits. You have ${credits}.`,
+      );
+      return;
+    }
+    setError(null);
+    setSubmitting(true);
+    try {
+      const { lessonId } = await createLesson({
+        question: trimmed || "See attached image",
+        explanationMode: mode,
+        language,
+        inputType: imagePreview ? inputType : "TEXT",
+        imageBase64: imagePreview ? dataUrlToBase64(imagePreview) : undefined,
+        mimeType: imageMime ?? undefined,
+      });
+      router.push(`/lesson/${lessonId}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start lesson.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className={cn("space-y-4", className)}>
+      <Textarea
+        value={question}
+        onChange={(e) => setQuestion(e.target.value)}
+        placeholder="What are you struggling to understand today?"
+        className="min-h-[140px] text-base"
+        aria-label="Your question"
+      />
+
+      {imagePreview ? (
+        <div className="relative rounded-2xl border border-border bg-surface p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={imagePreview}
+            alt="Attached question"
+            className="max-h-48 w-full rounded-xl object-contain"
+          />
+          <div className="mt-3 flex gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={clearImage}>
+              <RefreshCw className="h-4 w-4" aria-hidden />
+              Remove
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setCameraOpen(true)}
+            >
+              Retake
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => setCameraOpen(true)}
+          aria-label="Open camera"
+        >
+          <Camera className="h-4 w-4" aria-hidden />
+          Camera
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => fileRef.current?.click()}
+          aria-label="Upload image"
+        >
+          <FileUp className="h-4 w-4" aria-hidden />
+          Upload
+        </Button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="sr-only"
+          onChange={handleFile}
+        />
+
+        <div
+          className="ml-auto flex rounded-xl border border-border p-0.5 bg-background"
+          role="group"
+          aria-label="Explanation mode"
+        >
+          <button
+            type="button"
+            className={cn(
+              "rounded-lg px-3 py-1.5 text-sm font-medium",
+              mode === "written" && "bg-surface shadow-sm text-foreground",
+            )}
+            onClick={() => setMode("written")}
+          >
+            Written <span className="text-foreground-muted">(Free)</span>
+          </button>
+          <button
+            type="button"
+            className={cn(
+              "rounded-lg px-3 py-1.5 text-sm font-medium",
+              mode === "video" && "bg-surface shadow-sm text-foreground",
+            )}
+            onClick={() => setMode("video")}
+          >
+            Video ({config.credits.videoCost} credits)
+          </button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={toggleLanguage}
+          aria-label={`Language ${language === "en" ? "English" : "Urdu"}`}
+        >
+          {language === "en" ? "EN" : "UR"}
+          <Badge variant="neutral" className="ml-1">
+            {language === "en" ? "English" : "اردو"}
+          </Badge>
+        </Button>
+
+        <Button
+          type="button"
+          onClick={handleSubmit}
+          loading={submitting}
+          aria-label="Send question"
+        >
+          <Send className="h-4 w-4" aria-hidden />
+          Send
+        </Button>
+      </div>
+
+      {error ? (
+        <p className="text-sm text-red-600" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      <CameraCapture
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={handleCamera}
+      />
+    </div>
+  );
+}
