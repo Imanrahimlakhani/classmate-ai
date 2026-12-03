@@ -2,9 +2,13 @@
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, FileUp, RefreshCw, Send } from "lucide-react";
+import { Camera, FileUp, RefreshCw, ScanLine, Send } from "lucide-react";
 import { config } from "@/lib/config";
-import { createLesson, type DeliveryMode } from "@/lib/api/client";
+import {
+  createLesson,
+  scanWorksheet,
+  type DeliveryMode,
+} from "@/lib/api/client";
 import { cn } from "@/lib/utils";
 
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -54,6 +58,7 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
   );
   const [cameraOpen, setCameraOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function clearImage() {
@@ -121,6 +126,29 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
       setError(err instanceof Error ? err.message : "Could not start lesson.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleScanWorksheet() {
+    if (!imagePreview || !imageMime) {
+      setError("Attach a worksheet photo first, then scan it.");
+      return;
+    }
+    setError(null);
+    setScanning(true);
+    try {
+      const worksheet = await scanWorksheet({
+        imageBase64: dataUrlToBase64(imagePreview),
+        mimeType: imageMime,
+        caption: question.trim() || undefined,
+      });
+      router.push(`/worksheet/${worksheet.worksheetId}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not scan that worksheet.",
+      );
+    } finally {
+      setScanning(false);
     }
   }
 
@@ -230,16 +258,39 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
           </Badge>
         </Button>
 
-        <Button
-          type="button"
-          onClick={handleSubmit}
-          loading={submitting}
-          aria-label="Send question"
-        >
-          <Send className="h-4 w-4" aria-hidden />
-          Send
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {imagePreview ? (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => void handleScanWorksheet()}
+              loading={scanning}
+              disabled={submitting}
+              aria-label="Scan whole worksheet"
+            >
+              <ScanLine className="h-4 w-4" aria-hidden />
+              Scan worksheet
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            onClick={handleSubmit}
+            loading={submitting}
+            disabled={scanning}
+            aria-label="Send question"
+          >
+            <Send className="h-4 w-4" aria-hidden />
+            Send
+          </Button>
+        </div>
       </div>
+      {imagePreview ? (
+        <p className="text-xs text-foreground-muted">
+          Whole page of questions? Use <strong>Scan worksheet</strong> to split
+          them and track each one. Use <strong>Send</strong> for a single
+          question photo.
+        </p>
+      ) : null}
 
       {error ? (
         <p className="text-sm text-red-600" role="alert">

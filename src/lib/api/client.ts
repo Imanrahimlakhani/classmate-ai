@@ -198,6 +198,67 @@ export async function createLesson(
   return { lessonId: res.lesson.lessonId };
 }
 
+export type WorksheetSummary = {
+  worksheetId: string;
+  title: string;
+  subject: string;
+  language: string;
+  questions: Array<{
+    id: string;
+    index: number;
+    label: string;
+    prompt: string;
+    status: "pending" | "in_progress" | "completed";
+    lessonId?: string;
+  }>;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function scanWorksheet(payload: {
+  imageBase64: string;
+  mimeType: string;
+  caption?: string;
+}): Promise<WorksheetSummary> {
+  const res = await apiFetch<{ worksheet: WorksheetSummary }>("/api/worksheets", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return res.worksheet;
+}
+
+export async function getWorksheet(id: string): Promise<WorksheetSummary> {
+  const res = await apiFetch<{ worksheet: WorksheetSummary }>(
+    `/api/worksheets/${id}`,
+  );
+  return res.worksheet;
+}
+
+export async function listWorksheets(): Promise<WorksheetSummary[]> {
+  const res = await apiFetch<{ worksheets: WorksheetSummary[] }>("/api/worksheets");
+  return res.worksheets ?? [];
+}
+
+export async function solveWorksheetQuestion(payload: {
+  worksheetId: string;
+  questionId: string;
+  explanationMode?: DeliveryMode;
+  language?: "en" | "ur";
+}): Promise<{ lessonId: string; reused?: boolean }> {
+  const res = await apiFetch<{ lessonId: string; reused?: boolean }>(
+    `/api/worksheets/${payload.worksheetId}/solve`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        questionId: payload.questionId,
+        explanationMode: payload.explanationMode ?? "written",
+        language: payload.language,
+      }),
+    },
+  );
+  return res;
+}
+
 export async function listLessons(): Promise<{ lessons: LessonSummary[] }> {
   const res = await apiFetch<{ lessons: StoredLesson[] }>("/api/lessons");
   return {

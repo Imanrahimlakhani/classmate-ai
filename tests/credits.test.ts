@@ -4,11 +4,27 @@ import {
   LessonContentSchema,
   normalizeLessonContent,
 } from "@/lib/schemas/lesson";
+import { WorksheetExtractSchema } from "@/lib/schemas/worksheet";
 
 describe("credit constants", () => {
   it("awards 1000 registration credits and charges 5 for video", () => {
     expect(REGISTRATION_BONUS).toBe(1000);
     expect(VIDEO_CREDIT_COST).toBe(5);
+  });
+});
+
+describe("worksheet extract schema", () => {
+  it("accepts a multi-question worksheet scan", () => {
+    const parsed = WorksheetExtractSchema.parse({
+      title: "Algebra sheet",
+      subject: "Math",
+      language: "en",
+      questions: [
+        { label: "1", prompt: "Solve 2x+5=15" },
+        { label: "2(a)", prompt: "Expand (x+1)^2" },
+      ],
+    });
+    expect(parsed.questions).toHaveLength(2);
   });
 });
 

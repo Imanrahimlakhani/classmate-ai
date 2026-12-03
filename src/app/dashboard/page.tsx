@@ -4,7 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronRight, Coins, LogOut, Settings, User } from "lucide-react";
-import { listLessons, type LessonSummary } from "@/lib/api/client";
+import {
+  listLessons,
+  listWorksheets,
+  type LessonSummary,
+  type WorksheetSummary,
+} from "@/lib/api/client";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { AuthGate } from "@/components/auth/AuthGate";
 import { Logo } from "@/components/brand/Logo";
@@ -17,6 +22,7 @@ import { Spinner } from "@/components/ui/Spinner";
 export default function DashboardPage() {
   const { profile, credits, signOut, user } = useAuth();
   const [lessons, setLessons] = useState<LessonSummary[]>([]);
+  const [worksheets, setWorksheets] = useState<WorksheetSummary[]>([]);
   const [loadingLessons, setLoadingLessons] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -25,10 +31,15 @@ export default function DashboardPage() {
   const loadLessons = useCallback(async () => {
     setLoadingLessons(true);
     try {
-      const res = await listLessons();
-      setLessons(res.lessons ?? []);
+      const [lessonRes, sheetRes] = await Promise.all([
+        listLessons(),
+        listWorksheets().catch(() => [] as WorksheetSummary[]),
+      ]);
+      setLessons(lessonRes.lessons ?? []);
+      setWorksheets(sheetRes ?? []);
     } catch {
       setLessons([]);
+      setWorksheets([]);
     } finally {
       setLoadingLessons(false);
     }
@@ -117,6 +128,41 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
           </section>
+
+          {worksheets.length > 0 ? (
+            <section>
+              <CardHeader className="px-0 pt-0">
+                <CardTitle>Scanned worksheets</CardTitle>
+              </CardHeader>
+              <ul className="space-y-2" aria-label="Scanned worksheets">
+                {worksheets.slice(0, 5).map((sheet) => {
+                  const done = sheet.questions.filter(
+                    (q) => q.status === "completed",
+                  ).length;
+                  return (
+                    <li key={sheet.worksheetId}>
+                      <Link
+                        href={`/worksheet/${sheet.worksheetId}`}
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface px-4 py-3 hover:border-primary/30 hover:bg-primary-soft/30 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium truncate">{sheet.title}</p>
+                          <p className="text-xs text-foreground-muted mt-0.5">
+                            {sheet.subject} · {done}/{sheet.questions.length}{" "}
+                            done
+                          </p>
+                        </div>
+                        <ChevronRight
+                          className="h-5 w-5 shrink-0 text-foreground-muted"
+                          aria-hidden
+                        />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
 
           <section>
             <CardHeader className="px-0 pt-0">
