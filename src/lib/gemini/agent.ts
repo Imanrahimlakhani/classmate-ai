@@ -47,7 +47,13 @@ TOOLS
 
 VIDEO
 - videoScenes must teach the SAME solution as the written sections, in a friendly teacher voice.
-- Keep scenes concise.`;
+- Keep scenes concise.
+
+ADAPTIVE TEACHING
+- Always include checkQuestion: a short question that tests whether the student understood the key idea (not a copy of the original problem).
+- checkQuestion.expectedAnswer is for grading only (short canonical answer).
+- checkQuestion.conceptFocus names the idea being tested (e.g. "subtract same value from both sides").
+- Also set practiceQuestion to the same prompt text for backwards compatibility.`;
 
 export const TEACHING_SYSTEM_INSTRUCTION = SYSTEM_INSTRUCTION;
 
@@ -105,6 +111,16 @@ const lessonResponseSchema = {
     confidenceNotes: { type: Type.STRING },
     additionalExample: { type: Type.STRING },
     practiceQuestion: { type: Type.STRING },
+    checkQuestion: {
+      type: Type.OBJECT,
+      properties: {
+        prompt: { type: Type.STRING },
+        expectedAnswer: { type: Type.STRING },
+        conceptFocus: { type: Type.STRING },
+        hint: { type: Type.STRING },
+      },
+      required: ["prompt", "expectedAnswer", "conceptFocus"],
+    },
     videoScript: { type: Type.STRING },
     videoScenes: {
       type: Type.ARRAY,
@@ -153,6 +169,8 @@ const lessonResponseSchema = {
     "verificationDetails",
     "verificationStatus",
     "confidenceNotes",
+    "practiceQuestion",
+    "checkQuestion",
     "videoScript",
     "videoScenes",
   ],
@@ -268,6 +286,8 @@ Write like a friendly school teacher:
 - finalAnswer should be clean Markdown (real newlines, not \\n characters)
 - teachingLevel MUST be exactly one of: primary | middle | high | university
 - videoScenes[].type MUST be exactly one of: INTRO | QUESTION | CONCEPT | FORMULA | SOLUTION_STEP | DIAGRAM | SUMMARY | ENDING
+- Always include checkQuestion (prompt + expectedAnswer + conceptFocus) so we can test understanding after teaching
+- practiceQuestion should match checkQuestion.prompt
 
 Then return ONLY the structured lesson JSON.`,
   });

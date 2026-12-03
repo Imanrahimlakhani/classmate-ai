@@ -33,6 +33,16 @@ export const VideoSceneSchema = z.object({
   durationHintSec: z.number().positive().optional(),
 });
 
+export const CheckQuestionSchema = z.object({
+  /** Short question that checks understanding of the taught concept. */
+  prompt: z.string().min(1),
+  /** Canonical answer for server-side grading — never show in UI. */
+  expectedAnswer: z.string().min(1),
+  /** Main concept this check targets. */
+  conceptFocus: z.string().min(1),
+  hint: z.string().optional().or(z.literal("")),
+});
+
 export const LessonContentSchema = z.object({
   originalQuestion: z.string(),
   extractedQuestion: z.string().min(1),
@@ -68,6 +78,11 @@ export const LessonContentSchema = z.object({
   confidenceNotes: z.string().default(""),
   additionalExample: z.string().optional().or(z.literal("")),
   practiceQuestion: z.string().optional().or(z.literal("")),
+  /**
+   * Adaptive teaching: a quick check after the explanation.
+   * Generated with every lesson so ClassMate can teach, not only answer.
+   */
+  checkQuestion: CheckQuestionSchema.optional(),
   videoScript: z.string().min(1),
   videoScenes: z.array(VideoSceneSchema).min(3),
 });
@@ -75,7 +90,22 @@ export const LessonContentSchema = z.object({
 export type LessonSection = z.infer<typeof LessonSectionSchema>;
 export type SolutionStep = z.infer<typeof SolutionStepSchema>;
 export type VideoScene = z.infer<typeof VideoSceneSchema>;
+export type CheckQuestion = z.infer<typeof CheckQuestionSchema>;
 export type LessonContent = z.infer<typeof LessonContentSchema>;
+
+export const MasteryCheckResultSchema = z.object({
+  isCorrect: z.boolean(),
+  /** Warm teacher feedback in Markdown. */
+  feedback: z.string().min(1),
+  /** Short name of the misconception if wrong. */
+  misconception: z.string().default(""),
+  /** Different explanation if the student was wrong. */
+  reteach: z.string().default(""),
+  masteryStatus: z.enum(["MASTERED", "LEARNING", "STRUGGLING"]),
+  nextCheck: CheckQuestionSchema.nullable().optional(),
+});
+
+export type MasteryCheckResult = z.infer<typeof MasteryCheckResultSchema>;
 
 /** Legacy aliases used by older imports */
 export const solutionStepSchema = SolutionStepSchema;
@@ -309,6 +339,44 @@ export function normalizeLessonContent(raw: unknown): LessonContent {
           .map((s) => String(s.narration || ""))
           .join("\n\n")
       : String(obj.finalAnswer || "Lesson");
+  }
+
+  // Build adaptive check from practiceQuestion when structured check is missing.
+  const existingCheck =
+    obj.checkQuestion && typeof obj.checkQuestion === "object"
+      ? (obj.checkQuestion as Record<string, unknown>)
+      : null;
+  const practice = String(obj.practiceQuestion || "").trim();
+  if (!existingCheck?.prompt && practice) {
+    obj.checkQuestion = {
+      prompt: practice,
+      expectedAnswer: String(obj.finalAnswer || "See lesson").slice(0, 200),
+      conceptFocus: String(
+        (Array.isArray(obj.conceptsRequired) &&
+          (obj.conceptsRequired as string[])[0]) ||
+          obj.topic ||
+          "core idea",
+      ),
+      hint: "",
+    };
+  } else if (existingCheck?.prompt) {
+    obj.checkQuestion = {
+      prompt: String(existingCheck.prompt),
+      expectedAnswer: String(
+        existingCheck.expectedAnswer || obj.finalAnswer || "See lesson",
+      ).slice(0, 240),
+      conceptFocus: String(
+        existingCheck.conceptFocus ||
+          (Array.isArray(obj.conceptsRequired) &&
+            (obj.conceptsRequired as string[])[0]) ||
+          obj.topic ||
+          "core idea",
+      ),
+      hint:
+        existingCheck.hint === undefined || existingCheck.hint === null
+          ? ""
+          : String(existingCheck.hint),
+    };
   }
 
   return LessonContentSchema.parse(obj);

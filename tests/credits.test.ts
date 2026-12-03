@@ -91,6 +91,45 @@ describe("lesson schema", () => {
     expect(lesson.sections[0]?.heading).toBe("Part 1");
   });
 
+  it("builds checkQuestion from practiceQuestion when missing", () => {
+    const lesson = normalizeLessonContent({
+      originalQuestion: "2x+5=15",
+      extractedQuestion: "2x+5=15",
+      inputType: "TEXT",
+      subject: "Math",
+      topic: "Equations",
+      difficulty: "beginner",
+      teachingLevel: "middle",
+      language: "en",
+      conceptsRequired: ["balance both sides"],
+      relevantFormulas: [],
+      explanationIntroduction: "",
+      sections: [{ heading: "Solve", body: "Subtract 5, then divide by 2." }],
+      solutionSteps: [
+        {
+          stepNumber: 1,
+          title: "Solve",
+          action: "Explain",
+          explanation: "Subtract 5, then divide by 2.",
+        },
+      ],
+      finalAnswer: "x = 5",
+      verificationDetails: "ok",
+      verificationStatus: "VERIFIED",
+      confidenceNotes: "ok",
+      practiceQuestion: "If 2x + 3 = 11, what do you subtract first?",
+      videoScript: "script",
+      videoScenes: [
+        { type: "INTRO", title: "Hi", narration: "Hi", visualText: "Hi" },
+        { type: "QUESTION", title: "Q", narration: "Q", visualText: "Q" },
+        { type: "ENDING", title: "Bye", narration: "Bye", visualText: "Bye" },
+      ],
+    });
+
+    expect(lesson.checkQuestion?.prompt).toContain("2x + 3 = 11");
+    expect(lesson.checkQuestion?.conceptFocus).toBe("balance both sides");
+  });
+
   it("coerces free-form teachingLevel and scene types from Gemini", () => {
     const lesson = normalizeLessonContent({
       originalQuestion: "q",

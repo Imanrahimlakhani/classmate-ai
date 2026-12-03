@@ -222,6 +222,31 @@ export async function getLesson(id: string): Promise<LessonDetailResponse> {
   return normalizeLesson(res.lesson, res.videos);
 }
 
+export async function submitMasteryCheck(
+  lessonId: string,
+  studentAnswer: string,
+  checkPrompt?: string,
+): Promise<{
+  result: {
+    isCorrect: boolean;
+    feedback: string;
+    misconception: string;
+    reteach: string;
+    masteryStatus: "MASTERED" | "LEARNING" | "STRUGGLING";
+    nextCheck: {
+      prompt: string;
+      conceptFocus?: string;
+      hint?: string;
+    } | null;
+  };
+  masteryStatus: string;
+}> {
+  return apiFetch(`/api/lessons/${lessonId}/check`, {
+    method: "POST",
+    body: JSON.stringify({ studentAnswer, checkPrompt }),
+  });
+}
+
 export async function submitFollowUp(
   lessonId: string,
   question: string,

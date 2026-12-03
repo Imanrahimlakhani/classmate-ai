@@ -24,6 +24,7 @@ import { VerificationBadge } from "@/components/lesson/VerificationBadge";
 import { CreditConfirmModal } from "@/components/lesson/CreditConfirmModal";
 import { VideoPlayer } from "@/components/lesson/VideoPlayer";
 import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
+import { AdaptiveCheck } from "@/components/lesson/AdaptiveCheck";
 
 export interface LessonViewProps {
   lessonId: string;
@@ -198,15 +199,25 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
           </div>
         ) : null}
 
-        {content.practiceQuestion?.trim() ? (
-          <div className="mt-6 border-t border-border pt-6">
-            <h3 className="font-display text-lg font-semibold mb-2">
-              Try this
-            </h3>
-            <TeacherMarkdown content={content.practiceQuestion} />
-          </div>
-        ) : null}
       </article>
+
+      {content.checkQuestion?.prompt || content.practiceQuestion?.trim() ? (
+        <AdaptiveCheck
+          lessonId={lessonId}
+          initialCheck={
+            content.checkQuestion ??
+            (content.practiceQuestion
+              ? {
+                  prompt: content.practiceQuestion,
+                  expectedAnswer: content.finalAnswer.slice(0, 200),
+                  conceptFocus:
+                    content.conceptsRequired?.[0] || content.topic || "core idea",
+                  hint: "",
+                }
+              : null)
+          }
+        />
+      ) : null}
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
