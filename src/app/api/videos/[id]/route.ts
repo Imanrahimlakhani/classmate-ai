@@ -154,6 +154,14 @@ export async function GET(
         visualPlan,
         partialReady: Boolean(generation.partialReady),
         readySceneCount: generation.readySceneCount ?? null,
+        progressPct:
+          typeof generation.progressPct === "number"
+            ? generation.progressPct
+            : null,
+        progressLabel:
+          typeof generation.progressLabel === "string"
+            ? generation.progressLabel
+            : null,
       },
     });
   } catch (error) {

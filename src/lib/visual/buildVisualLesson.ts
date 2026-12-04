@@ -1,5 +1,5 @@
 import type { LessonContent } from "@/lib/schemas/lesson";
-import type { VisualLessonPlan } from "@/lib/schemas/visualLesson";
+import type { VisualLessonPlan, VisualScene } from "@/lib/schemas/visualLesson";
 import { planVisualLesson } from "@/lib/visual/planAgent";
 import { verifyAndRepairVisualPlan } from "@/lib/visual/verifyScenes";
 import {
@@ -9,6 +9,7 @@ import {
 import { uploadBuffer } from "@/lib/storage/gcs";
 import { friendlyAiError } from "@/lib/ai/model";
 import type { PreferredLanguage } from "@/lib/types";
+import { withTimeout } from "@/lib/utils/withTimeout";
 
 export type VisualBuildPhase =
   | "QUEUED"
@@ -18,27 +19,28 @@ export type VisualBuildPhase =
   | "RECORDING"
   | "COMPLETED";
 
-const PLAN_TIMEOUT_MS = 60_000;
-const VOICE_TIMEOUT_MS = 90_000;
+const PLAN_TIMEOUT_MS = 55_000;
+const VOICE_TIMEOUT_MS = 60_000;
 const TOTAL_TIMEOUT_MS = 4 * 60_000;
+const VOICE_CONCURRENCY = 4;
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(
-      () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)),
-      ms,
-    );
-    promise.then(
-      (v) => {
-        clearTimeout(t);
-        resolve(v);
-      },
-      (err) => {
-        clearTimeout(t);
-        reject(err);
-      },
-    );
-  });
+async function mapPool<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]!, i);
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () => worker()),
+  );
+  return results;
 }
 
 export async function buildVisualLesson(input: {
@@ -48,8 +50,11 @@ export async function buildVisualLesson(input: {
   generationId: string;
   learnerContext?: string;
   onPhase?: (phase: VisualBuildPhase) => Promise<void> | void;
-  /** Called after each scene is voiced so the client can start early. */
-  onPartialPlan?: (plan: VisualLessonPlan, readySceneCount: number) => Promise<void> | void;
+  onPartialPlan?: (
+    plan: VisualLessonPlan,
+    readySceneCount: number,
+  ) => Promise<void> | void;
+  onProgress?: (pct: number, label: string) => Promise<void> | void;
 }): Promise<{ plan: VisualLessonPlan; durationSec: number }> {
   const language = (
     input.lesson.language === "ur" ? "ur" : "en"
@@ -64,9 +69,8 @@ export async function buildVisualLesson(input: {
 
   const jobId = input.generationId;
   const phaseStart = (phase: string) => {
-    const t = Date.now();
     console.info(`[visual:build] START phase=${phase} jobId=${jobId}`);
-    return t;
+    return Date.now();
   };
   const phaseEnd = (phase: string, t0: number, extra = "") => {
     console.info(
@@ -77,6 +81,7 @@ export async function buildVisualLesson(input: {
   try {
     let t0 = phaseStart("PLANNING");
     await input.onPhase?.("PLANNING");
+    await input.onProgress?.(5, "Planning scenes");
     assertBudget("planning");
     const drafted = await withTimeout(
       planVisualLesson(input.lesson, input.learnerContext),
@@ -84,26 +89,29 @@ export async function buildVisualLesson(input: {
       "Planning scenes",
     );
     phaseEnd("PLANNING", t0, `scenes=${drafted.scenes.length}`);
+    await input.onProgress?.(25, "Plan ready");
 
     t0 = phaseStart("VERIFYING");
     await input.onPhase?.("VERIFYING");
     assertBudget("verifying");
     const verified = await withTimeout(
       verifyAndRepairVisualPlan(drafted, input.lesson),
-      45_000,
+      40_000,
       "Verifying scenes",
     );
     phaseEnd("VERIFYING", t0, `scenes=${verified.scenes.length}`);
+    await input.onProgress?.(35, "Verified");
 
     t0 = phaseStart("VOICING");
     await input.onPhase?.("VOICING");
     await input.onPhase?.("RECORDING");
-    let totalDuration = 0;
-    const scenes = [];
 
-    for (let i = 0; i < verified.scenes.length; i++) {
+    const voiced: Array<VisualScene | null> = new Array(
+      verified.scenes.length,
+    ).fill(null);
+
+    const voiceOne = async (scene: VisualScene, i: number) => {
       assertBudget(`voicing scene ${i + 1}`);
-      const scene = verified.scenes[i]!;
       const sceneT0 = Date.now();
       console.info(
         `[visual:build] VOICE scene=${i + 1}/${verified.scenes.length} jobId=${jobId}`,
@@ -118,37 +126,66 @@ export async function buildVisualLesson(input: {
       const durationSec =
         estimateSpeechDurationSec(scene.narration, language) ||
         Math.max(2, audio.length / 16000);
-      totalDuration += durationSec;
-      scenes.push({
+      const ready: VisualScene = {
         ...scene,
         audioStoragePath: gsUri,
         durationSec,
-      });
+      };
+      voiced[i] = ready;
       console.info(
         `[visual:build] VOICE ok scene=${i + 1} jobId=${jobId} ms=${Date.now() - sceneT0}`,
       );
+      return ready;
+    };
 
-      // Publish every scene so the player can start as soon as scene 1 is ready.
-      if (input.onPartialPlan) {
+    // Voice scene 1 first so playback can start <20s, then parallelize the rest.
+    const first = await voiceOne(verified.scenes[0]!, 0);
+    await input.onProgress?.(45, "Scene 1 ready");
+    if (input.onPartialPlan) {
+      await input.onPartialPlan(
+        { ...verified, language, scenes: [first] },
+        1,
+      );
+    }
+
+    const rest = verified.scenes.slice(1);
+    let completed = 1;
+    await mapPool(rest, VOICE_CONCURRENCY, async (scene, offset) => {
+      const i = offset + 1;
+      const ready = await voiceOne(scene, i);
+      completed += 1;
+      const pct = 45 + Math.round((completed / verified.scenes.length) * 50);
+      await input.onProgress?.(pct, `Voicing ${completed}/${verified.scenes.length}`);
+      // Publish contiguous prefix so player can keep going.
+      const prefix: VisualScene[] = [];
+      for (let j = 0; j < voiced.length; j++) {
+        if (!voiced[j]) break;
+        prefix.push(voiced[j]!);
+      }
+      if (input.onPartialPlan && prefix.length) {
         await input.onPartialPlan(
-          {
-            ...verified,
-            language,
-            scenes: [...scenes],
-          },
-          scenes.length,
+          { ...verified, language, scenes: prefix },
+          prefix.length,
         );
       }
-    }
-    phaseEnd("VOICING", t0, `scenes=${scenes.length} durationSec=${totalDuration}`);
+      return ready;
+    });
 
+    const scenes = voiced.filter(Boolean) as VisualScene[];
+    const totalDuration = scenes.reduce(
+      (sum, s) => sum + (s.durationSec || 0),
+      0,
+    );
+    phaseEnd(
+      "VOICING",
+      t0,
+      `scenes=${scenes.length} durationSec=${totalDuration}`,
+    );
+    await input.onProgress?.(100, "Ready");
     await input.onPhase?.("COMPLETED");
+
     return {
-      plan: {
-        ...verified,
-        language,
-        scenes,
-      },
+      plan: { ...verified, language, scenes },
       durationSec: totalDuration,
     };
   } catch (err) {

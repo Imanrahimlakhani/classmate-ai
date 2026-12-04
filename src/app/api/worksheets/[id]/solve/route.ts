@@ -8,6 +8,12 @@ import { getUserProfile } from "@/lib/credits/credits";
 import { buildLearnerContext, getLearnerProfile } from "@/lib/learner/context";
 import type { PreferredLanguage } from "@/lib/types";
 import type { WorksheetQuestion } from "@/lib/schemas/worksheet";
+import { friendlyAiError } from "@/lib/ai/model";
+import { withTimeout } from "@/lib/utils/withTimeout";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 180;
 
 function stripUndefined<T>(value: T): T {
   if (Array.isArray(value)) {
@@ -98,21 +104,48 @@ export async function POST(
     );
 
     const learner = await getLearnerProfile(token.uid);
-    const lesson = await runTeachingAgent({
-      question: `Worksheet: ${worksheet.title || "Homework"}
+    let lesson;
+    try {
+      lesson = await withTimeout(
+        runTeachingAgent({
+          question: `Worksheet: ${worksheet.title || "Homework"}
 Subject hint: ${worksheet.subject || "General"}
 Question ${question.label}:
 ${question.prompt}`,
-      language: language as PreferredLanguage,
-      inputType: "UPLOAD",
-      explanationMode: body.explanationMode === "video" ? "video" : "written",
-      learningLevel: profile?.learningLevel,
-      learnerContext: buildLearnerContext(
-        learner.profile || profile?.profile,
-        learner.learning || profile?.learning,
-      ),
-      mode: "guide",
-    });
+          language: language as PreferredLanguage,
+          inputType: "UPLOAD",
+          explanationMode: body.explanationMode === "video" ? "video" : "written",
+          learningLevel: profile?.learningLevel,
+          learnerContext: buildLearnerContext(
+            learner.profile || profile?.profile,
+            learner.learning || profile?.learning,
+          ),
+          mode: "guide",
+        }),
+        150_000,
+        "Worksheet solve",
+      );
+    } catch (solveErr) {
+      console.error("worksheet solve agent failed", solveErr);
+      await ref.set(
+        {
+          questions: questions.map((q) =>
+            q.id === question.id ? { ...q, status: "pending" as const } : q,
+          ),
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true },
+      );
+      const msg = friendlyAiError(solveErr);
+      return NextResponse.json(
+        {
+          error: /timed out/i.test(msg)
+            ? "That question took too long. Try again or solve it from Home."
+            : msg,
+        },
+        { status: /timed out/i.test(msg) ? 504 : 500 },
+      );
+    }
 
     const lessonId = randomUUID();
     const now = new Date().toISOString();
@@ -157,11 +190,9 @@ ${question.prompt}`,
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error("worksheet solve failed", error);
-    const message =
-      error instanceof Error ? error.message : "Failed to solve that question.";
-    const friendly = /resource.?exhausted|429/i.test(message)
-      ? "Gemini is busy right now. Wait a few seconds and try again."
-      : message;
-    return NextResponse.json({ error: friendly }, { status: 500 });
+    return NextResponse.json(
+      { error: friendlyAiError(error) },
+      { status: 500 },
+    );
   }
 }

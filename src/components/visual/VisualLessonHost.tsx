@@ -41,22 +41,39 @@ function BuildingPanel({
   status,
   error,
   slow,
+  progressPct,
+  progressLabel,
 }: {
   status: string;
   error: string | null;
   slow: boolean;
+  progressPct: number | null;
+  progressLabel: string | null;
 }) {
   const activeStep = useMemo(() => stepIndexForStatus(status), [status]);
+  const pct = Math.max(0, Math.min(100, progressPct ?? 0));
   return (
     <div className="rounded-3xl border border-border bg-surface p-5 sm:p-6 space-y-4">
       <div className="flex items-center gap-3">
         <Spinner size="sm" label="Building visual lesson" />
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">Building your visual lesson…</p>
           <p className="text-xs text-foreground-muted mt-0.5">
-            {PHASE_LABELS[status] || "Working"}…
+            {progressLabel || PHASE_LABELS[status] || "Working"}…
+            {progressPct != null ? ` ${pct}%` : ""}
           </p>
         </div>
+        {progressPct != null ? (
+          <span className="shrink-0 text-sm font-semibold tabular-nums text-sky-700">
+            {pct}%
+          </span>
+        ) : null}
+      </div>
+      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+        <div
+          className="h-full rounded-full bg-sky-500 transition-[width] duration-300"
+          style={{ width: `${pct || Math.max(8, (activeStep + 1) * 20)}%` }}
+        />
       </div>
       <ol className="space-y-2">
         {STEPS.map((label, i) => {
@@ -113,6 +130,8 @@ export function VisualLessonHost({
   const [slow, setSlow] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [activeGenerationId, setActiveGenerationId] = useState(generationId);
+  const [progressPct, setProgressPct] = useState<number | null>(null);
+  const [progressLabel, setProgressLabel] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveGenerationId(generationId);
@@ -122,6 +141,7 @@ export function VisualLessonHost({
     if (initialPlan) {
       setPlan(initialPlan);
       setStatus("COMPLETED");
+      setProgressPct(100);
       return;
     }
     if (!activeGenerationId) {
@@ -139,6 +159,8 @@ export function VisualLessonHost({
         if (cancelled) return;
         setStatus(res.status);
         onStatusChange?.(res.status);
+        if (typeof res.progressPct === "number") setProgressPct(res.progressPct);
+        if (res.progressLabel) setProgressLabel(res.progressLabel);
         if (Date.now() - startedAt > 45_000) setSlow(true);
 
         const canPlayPartial =
@@ -150,7 +172,6 @@ export function VisualLessonHost({
         if (res.visualPlan && canPlayPartial) {
           try {
             const raw = res.visualPlan as VisualLessonPlan;
-            // Partial plans may have < 3 scenes — play what we have without full zod min.
             if (
               res.status !== "COMPLETED" &&
               Array.isArray(raw.scenes) &&
@@ -201,6 +222,8 @@ export function VisualLessonHost({
     setError(null);
     setSlow(false);
     setPlan(null);
+    setProgressPct(0);
+    setProgressLabel(null);
     try {
       const res = await retryVideoGeneration(lessonId);
       setActiveGenerationId(res.generationId);
@@ -214,13 +237,18 @@ export function VisualLessonHost({
   }
 
   if (plan && (status === "COMPLETED" || status === "VOICING" || status === "RECORDING")) {
-    // Early play once first scene(s) exist; full plan replaces as it completes.
     if (status === "COMPLETED" || (plan.scenes?.length ?? 0) >= 1) {
       return (
         <div className="space-y-3">
           {status !== "COMPLETED" ? (
-            <p className="text-xs text-sky-800 rounded-xl bg-sky-50 border border-sky-100 px-3 py-2">
-              Playing first scenes while we finish the rest…
+            <p className="text-xs text-sky-800 rounded-xl bg-sky-50 border border-sky-100 px-3 py-2 flex items-center justify-between gap-2">
+              <span>
+                Playing first scenes while we finish the rest…
+                {progressLabel ? ` ${progressLabel}` : ""}
+              </span>
+              {progressPct != null ? (
+                <span className="font-semibold tabular-nums">{Math.round(progressPct)}%</span>
+              ) : null}
             </p>
           ) : null}
           <VisualLesson plan={plan} />
@@ -250,5 +278,13 @@ export function VisualLessonHost({
     );
   }
 
-  return <BuildingPanel status={status} error={error} slow={slow} />;
+  return (
+    <BuildingPanel
+      status={status}
+      error={error}
+      slow={slow}
+      progressPct={progressPct}
+      progressLabel={progressLabel}
+    />
+  );
 }

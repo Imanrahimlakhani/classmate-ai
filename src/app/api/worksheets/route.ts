@@ -6,6 +6,14 @@ import { extractWorksheetQuestions } from "@/lib/gemini/worksheet";
 import { rateLimit } from "@/lib/rate-limit";
 import { ALLOWED_IMAGE_MIME, MAX_IMAGE_BYTES } from "@/lib/config";
 import type { StoredWorksheet, WorksheetQuestion } from "@/lib/schemas/worksheet";
+import { friendlyAiError } from "@/lib/ai/model";
+import { withTimeout } from "@/lib/utils/withTimeout";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 120;
+
+const SCAN_TIMEOUT_MS = 90_000;
 
 function detectMime(buffer: Buffer, declared?: string | null): string | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
@@ -66,11 +74,19 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = (await request.json()) as {
+    let body: {
       imageBase64?: string;
       mimeType?: string;
       caption?: string;
     };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid request body." },
+        { status: 400 },
+      );
+    }
 
     if (!body.imageBase64?.trim()) {
       return NextResponse.json(
@@ -79,7 +95,24 @@ export async function POST(request: Request) {
       );
     }
 
-    const bytes = Buffer.from(body.imageBase64, "base64");
+    // Cap payload early — huge base64 can OOM the Node process.
+    if (body.imageBase64.length > MAX_IMAGE_BYTES * 1.4) {
+      return NextResponse.json(
+        { error: "Image is too large. Try a clearer, smaller photo (under 8MB)." },
+        { status: 400 },
+      );
+    }
+
+    let bytes: Buffer;
+    try {
+      bytes = Buffer.from(body.imageBase64, "base64");
+    } catch {
+      return NextResponse.json(
+        { error: "Could not read that image. Re-upload as JPG or PNG." },
+        { status: 400 },
+      );
+    }
+
     if (bytes.length > MAX_IMAGE_BYTES) {
       return NextResponse.json(
         { error: "Image must be 8MB or smaller." },
@@ -94,11 +127,31 @@ export async function POST(request: Request) {
       );
     }
 
-    const extracted = await extractWorksheetQuestions({
-      imageBase64: body.imageBase64,
-      mimeType: mime,
-      caption: body.caption,
-    });
+    let extracted;
+    try {
+      extracted = await withTimeout(
+        extractWorksheetQuestions({
+          imageBase64: body.imageBase64,
+          mimeType: mime,
+          caption: body.caption,
+        }),
+        SCAN_TIMEOUT_MS,
+        "Worksheet scan",
+      );
+    } catch (scanErr) {
+      console.error("worksheet extract failed", scanErr);
+      const msg = friendlyAiError(scanErr);
+      const status = /timed out/i.test(msg) ? 504 : 500;
+      return NextResponse.json(
+        {
+          error:
+            status === 504
+              ? "Worksheet scan took too long. Try a clearer crop of just the questions."
+              : msg,
+        },
+        { status },
+      );
+    }
 
     const worksheetId = randomUUID();
     const now = new Date().toISOString();
@@ -121,7 +174,15 @@ export async function POST(request: Request) {
       updatedAt: now,
     };
 
-    await getAdminDb().collection("worksheets").doc(worksheetId).set(document);
+    try {
+      await getAdminDb().collection("worksheets").doc(worksheetId).set(document);
+    } catch (dbErr) {
+      console.error("worksheet save failed", dbErr);
+      return NextResponse.json(
+        { error: "Scanned OK but could not save. Please try again." },
+        { status: 500 },
+      );
+    }
 
     return NextResponse.json({ worksheet: document });
   } catch (error) {
@@ -129,11 +190,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error("worksheet scan failed", error);
-    const message =
-      error instanceof Error ? error.message : "Failed to scan worksheet.";
-    const friendly = /resource.?exhausted|429/i.test(message)
-      ? "Gemini is busy right now. Wait a few seconds and scan again."
-      : message;
-    return NextResponse.json({ error: friendly }, { status: 500 });
+    return NextResponse.json(
+      { error: friendlyAiError(error) },
+      { status: 500 },
+    );
   }
 }

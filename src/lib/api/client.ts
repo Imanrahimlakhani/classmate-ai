@@ -711,6 +711,8 @@ export async function getVideoGeneration(generationId: string): Promise<{
   visualPlan?: import("@/lib/schemas/visualLesson").VisualLessonPlan | null;
   partialReady?: boolean;
   readySceneCount?: number;
+  progressPct?: number | null;
+  progressLabel?: string | null;
 }> {
   const res = await apiFetch<{
     generation: Record<string, unknown>;
@@ -730,6 +732,10 @@ export async function getVideoGeneration(generationId: string): Promise<{
     partialReady: Boolean(g.partialReady),
     readySceneCount:
       typeof g.readySceneCount === "number" ? g.readySceneCount : undefined,
+    progressPct:
+      typeof g.progressPct === "number" ? g.progressPct : null,
+    progressLabel:
+      typeof g.progressLabel === "string" ? g.progressLabel : null,
   };
 }
 

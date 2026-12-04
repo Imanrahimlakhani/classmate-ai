@@ -8,9 +8,13 @@ import { cn } from "@/lib/utils";
 export function QuizScene({
   visual,
   onResolved,
+  progress: _progress = 0,
 }: {
   visual: Extract<SceneVisual, { type: "quiz" }>;
   onResolved: (correct: boolean) => void;
+  progress?: number;
+  playing?: boolean;
+  beatIndex?: number;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const correct =

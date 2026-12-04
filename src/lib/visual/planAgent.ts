@@ -11,25 +11,47 @@ import {
   type VisualScene,
 } from "@/lib/schemas/visualLesson";
 import type { LessonContent } from "@/lib/schemas/lesson";
+import {
+  filterMismatchedNumberScenes,
+  validateVisualPlan,
+} from "@/lib/visual/validatePlan";
 
-const SYSTEM = `You are ClassMate AI's visual lesson director.
-Turn a verified written lesson into a short animated visual lesson.
-When a LEARNER PROFILE is provided, match that student (nickname, level, language, interests).
+const SYSTEM = `You are ClassMate AI's explainer-video director (Khan Academy / Socratic style).
 
-Rules:
-- Use ONLY facts from the verified lesson. Do not invent math/science facts.
-- 6–10 scenes total (never fewer than 6, never more than 10). Prefer 7–8.
-- Arc: hook → definitions/setup → worked steps (multiple scenes) → tip/mistake → recap (key_point) → quiz last.
-- Mix visuals: equation_steps for algebra/accounts math, diagram for processes, key_point for big ideas, quiz at end.
-- Narration: 2–3 clear sentences per scene, in the lesson language.
-  - If language is "ur": Urdu script (نستعلیق), not Roman Urdu.
-- For equation_steps: KaTeX-ready latex (no $ wrappers). Include op when a term moves.
-- For diagram: nodes with x,y in 0–100; edges with short labels.
-- For quiz: 3–4 options; answer must exactly match one option.
-- Keep each scene speakable in ~12–18 seconds.
-- Return ONLY valid JSON: { "title": string, "scenes": Scene[] }
-  Scene = { "narration": string, "visual": Visual }
-  Visual.type is one of: equation_steps | diagram | key_point | quiz`;
+Return ONLY JSON: { "title": string, "subjectHint": string, "scenes": Scene[] }
+
+Each Scene:
+{
+  "title": "≤6 words",
+  "onScreen": "≤12 words total for the canvas (title/key number/formula only)",
+  "narration": "2–3 spoken sentences — NEVER shown as a paragraph on the slide",
+  "beats": [{ "atSec": 0, "focus": "optional" }],
+  "visual": { "type": TEMPLATE, ...typed fields }
+}
+
+TEMPLATES (pick one per scene):
+- equationSteps: { type, steps:[{ latex, op?:{kind,term,highlight[]} }] }
+- balanceScale: { type, left:[latex], right:[latex], tilt:[number] }
+- journalEntry: { type, heading?, rows:[{ date, particulars, lf, debit, credit }] }
+- tAccount: { type, title, debits:[{label,amount}], credits:[{label,amount}] }
+- calcTable: { type, heading?, rows:[{ label, amount, emphasize? }] }
+- splitBar: { type, ratio, parts:[{ label, value, color? }] }
+- pieSplit: { type, parts:[{ label, value:number, display, color? }] }
+- processFlow: { type, nodes:[{ id,label,icon,x,y }], edges:[{from,to,label?}] }
+- labeledDiagram: { type, illustration, labels:[{ text,x,y }] }
+- graph: { type, xLabel, yLabel, points:[{x,y}] }
+- keyIdea: { type, text, emoji? }
+- mistakeAlert: { type, wrong, right }
+- quiz: { type, question, options[], answer }  // must be LAST scene
+
+Icons: sun,water,co2,o2,leaf,glucose,cell,chloroplast,arrow,coin,ledger,scale,car,generic
+
+SUBJECT RULES:
+- Accounting: MUST include journalEntry for each required entry AND calcTable with every number (interest, salary, residual, shares, totals). Prefer splitBar for ratios. Colors: Ali=#0284c7, Bilal=#f43f5e.
+- Math / linear equations: MUST include balanceScale + equationSteps + final check keyIdea. Use KaTeX latex without $ wrappers.
+- Science (photosynthesis etc.): MUST include processFlow or labeledDiagram with chloroplast/leaf icons.
+- Use ONLY numbers from the verified lesson. 6–10 scenes. Quiz last.
+- onScreen must NOT repeat the full narration.`;
 
 function extractText(response: {
   text?: string;
@@ -74,13 +96,11 @@ function lessonBrief(lesson: LessonContent): string {
   return `Subject: ${lesson.subject}
 Topic: ${lesson.topic}
 Language: ${lesson.language}
-Difficulty: ${lesson.difficulty}
 Question: ${lesson.extractedQuestion || lesson.originalQuestion}
-Introduction: ${lesson.explanationIntroduction || ""}
 Key ideas: ${keyIdeas || "(none)"}
 Sections:
 ${sections}
-Solution steps:
+Solution steps (SOURCE OF TRUTH for numbers):
 ${steps}
 Final answer: ${lesson.finalAnswer}
 Formulas: ${(lesson.relevantFormulas || []).join(" ; ")}`;
@@ -100,8 +120,6 @@ async function draftVisualPlanOnce(
   );
 
   try {
-    // No responseSchema / thinkingConfig — gemini-3.5-flash @ global is unreliable
-    // with deep nested JSON schemas and can hang or truncate. Plain JSON mime is enough.
     const response = await generateWithFallback({
       model,
       contents: [
@@ -109,21 +127,21 @@ async function draftVisualPlanOnce(
           role: "user",
           parts: [
             {
-              text: `Create a visual lesson plan JSON from this verified lesson.
+              text: `Create an explainer-video plan JSON.
 ${extraInstruction}
 
 ${learnerContext || "Learner profile: not set yet."}
 
 ${lessonBrief(lesson)}
 
-Return ONLY JSON with title + scenes (6–10 scenes). No markdown fences.`,
+Return ONLY JSON (6–10 scenes). No markdown fences.`,
             },
           ],
         },
       ],
       config: {
         systemInstruction: SYSTEM,
-        temperature: 0.4,
+        temperature: 0.35,
         responseMimeType: "application/json",
         maxOutputTokens: 8192,
       },
@@ -137,15 +155,19 @@ Return ONLY JSON with title + scenes (6–10 scenes). No markdown fences.`,
     if (!text) throw new Error("Visual plan was empty.");
     const raw = parseJsonObject(text) as Record<string, unknown>;
     raw.language = lesson.language === "ur" ? "ur" : "en";
-    const plan = normalizeVisualPlan(raw);
+    raw.subjectHint = String(raw.subjectHint || lesson.subject || "");
+    let plan = normalizeVisualPlan(raw);
+    plan = filterMismatchedNumberScenes(plan, lesson);
+    if (plan.scenes.length > 10) {
+      plan = { ...plan, scenes: plan.scenes.slice(0, 10) };
+    }
     console.info(
       `[visual:plan] OK ${jobTag} model=${model} location=${location} ms=${durationMs} scenes=${plan.scenes.length}`,
     );
     return plan;
   } catch (err) {
-    const durationMs = Date.now() - started;
     console.error(
-      `[visual:plan] FAIL ${jobTag} model=${model} location=${location} ms=${durationMs}`,
+      `[visual:plan] FAIL ${jobTag} model=${model} location=${location} ms=${Date.now() - started}`,
       err,
     );
     throw new Error(friendlyAiError(err));
@@ -158,22 +180,41 @@ export async function planVisualLesson(
 ): Promise<VisualLessonPlan> {
   const tag = `topic=${lesson.topic?.slice(0, 40) || "?"}`;
   let plan = await draftVisualPlanOnce(lesson, learnerContext, "", tag);
+
   if (plan.scenes.length < 6) {
     plan = await draftVisualPlanOnce(
       lesson,
       learnerContext,
-      `Previous draft only had ${plan.scenes.length} scenes — expand to at least 7 scenes that teach the full topic.`,
+      `Previous draft only had ${plan.scenes.length} scenes — expand to 7–9 scenes with correct templates.`,
       `${tag}:expand`,
     );
   }
-  if (plan.scenes.length < 6) {
-    throw new Error(
-      `Visual plan too short (${plan.scenes.length} scenes). Need 6–10.`,
+
+  let issues = validateVisualPlan(plan, lesson);
+  if (issues.length) {
+    console.warn(
+      `[visual:plan] quality gate issues:`,
+      issues.map((i) => i.message).join("; "),
     );
+    plan = await draftVisualPlanOnce(
+      lesson,
+      learnerContext,
+      `QUALITY GATE FAILED. Fix these errors and re-plan once:\n${issues
+        .map((i) => `- ${i.message}`)
+        .join("\n")}`,
+      `${tag}:repair`,
+    );
+    issues = validateVisualPlan(plan, lesson);
+    if (issues.length) {
+      console.warn(
+        `[visual:plan] quality gate still soft-failing:`,
+        issues.map((i) => i.code).join(","),
+      );
+    }
   }
-  // Cap at 10 for latency budget (<2 min end-to-end with TTS).
-  if (plan.scenes.length > 10) {
-    plan = { ...plan, scenes: plan.scenes.slice(0, 10) };
+
+  if (plan.scenes.length < 3) {
+    throw new Error(`Visual plan too short (${plan.scenes.length} scenes).`);
   }
   return plan;
 }
@@ -185,10 +226,6 @@ export async function repairEquationScene(
 ): Promise<VisualScene | null> {
   const model = getStrongModel();
   const location = resolveLocation();
-  const started = Date.now();
-  console.info(
-    `[visual:repair] START model=${model} location=${location}`,
-  );
   try {
     const response = await generateWithFallback({
       model,
@@ -197,42 +234,28 @@ export async function repairEquationScene(
           role: "user",
           parts: [
             {
-              text: `Fix this equation_steps scene so consecutive steps are algebraically equivalent and consistent with the lesson final answer.
-
+              text: `Fix this equationSteps scene.
 Failure: ${failureReason}
 Lesson final answer: ${lesson.finalAnswer}
-Broken scene JSON:
-${JSON.stringify(scene)}
-
-Return ONLY one scene object: { narration, visual: { type:"equation_steps", steps:[...] } }`,
+Broken JSON: ${JSON.stringify(scene)}
+Return ONLY one scene object with type equationSteps.`,
             },
           ],
         },
       ],
       config: {
         systemInstruction:
-          "You repair algebra visual scenes. Keep narration clear. KaTeX latex without $ wrappers. Return JSON only.",
+          "Repair algebra visual scenes. KaTeX without $. JSON only.",
         temperature: 0.2,
         responseMimeType: "application/json",
         maxOutputTokens: 2048,
       },
     });
-
     const text = extractText(response);
-    console.info(
-      `[visual:repair] OK model=${model} location=${location} ms=${Date.now() - started}`,
-    );
     if (!text) return null;
-    try {
-      return parseVisualScene(parseJsonObject(text));
-    } catch {
-      return null;
-    }
+    return parseVisualScene(parseJsonObject(text));
   } catch (err) {
-    console.error(
-      `[visual:repair] FAIL model=${model} location=${location} ms=${Date.now() - started}`,
-      err,
-    );
+    console.error(`[visual:repair] FAIL location=${location}`, err);
     return null;
   }
 }

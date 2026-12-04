@@ -14,14 +14,30 @@ import {
   ChevronRight,
   Pause,
   Play,
+  RotateCcw,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type { VisualLessonPlan } from "@/lib/schemas/visualLesson";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
-import { EquationStepsScene } from "@/components/visual/scenes/EquationStepsScene";
-import { DiagramScene } from "@/components/visual/scenes/DiagramScene";
-import { KeyPointScene } from "@/components/visual/scenes/KeyPointScene";
-import { QuizScene } from "@/components/visual/scenes/QuizScene";
+import { SceneRenderer } from "@/components/visual/SceneRenderer";
+
+function subtitleLines(narration: string, progress: number): string {
+  const sentences = narration
+    .split(/(?<=[.!?۔؟])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!sentences.length) return "";
+  const idx = Math.min(
+    sentences.length - 1,
+    Math.floor(progress * sentences.length),
+  );
+  const chunk = sentences[idx] || "";
+  const words = chunk.split(/\s+/);
+  if (words.length <= 18) return chunk;
+  return `${words.slice(0, 18).join(" ")}…`;
+}
 
 export function VisualLesson({
   plan,
@@ -33,28 +49,34 @@ export function VisualLesson({
   const scenes = plan.scenes;
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
+  const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [progress, setProgress] = useState(0);
   const [quizGate, setQuizGate] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const seekRef = useRef<HTMLDivElement | null>(null);
 
   const scene = scenes[index];
   const isLast = index >= scenes.length - 1;
   const isQuiz = scene?.visual.type === "quiz";
+
+  const sceneStarts = useMemo(() => {
+    const starts: number[] = [];
+    let t = 0;
+    for (const s of scenes) {
+      starts.push(t);
+      t += s.durationSec || 4;
+    }
+    return starts;
+  }, [scenes]);
 
   const totalDuration = useMemo(
     () => scenes.reduce((sum, s) => sum + (s.durationSec || 4), 0),
     [scenes],
   );
 
-  const elapsedBefore = useMemo(
-    () =>
-      scenes
-        .slice(0, index)
-        .reduce((sum, s) => sum + (s.durationSec || 4), 0),
-    [scenes, index],
-  );
+  const elapsedBefore = sceneStarts[index] || 0;
 
   const stopRaf = () => {
     if (rafRef.current) {
@@ -81,6 +103,7 @@ export function VisualLesson({
     audio.pause();
     audio.src = scene.audioUrl || "";
     audio.playbackRate = speed;
+    audio.muted = muted;
     setProgress(0);
 
     if (scene.visual.type === "quiz") {
@@ -114,28 +137,25 @@ export function VisualLesson({
     const audio = audioRef.current;
     if (!audio) return;
     audio.playbackRate = speed;
+    audio.muted = muted;
     if (playing && !quizGate && scene?.audioUrl) {
       void audio.play().catch(() => setPlaying(false));
     } else {
       audio.pause();
     }
-  }, [playing, quizGate, speed, scene?.audioUrl]);
+  }, [playing, quizGate, speed, muted, scene?.audioUrl]);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-
     const onTime = () => {
       if (!audio.duration || !Number.isFinite(audio.duration)) return;
       setProgress(audio.currentTime / audio.duration);
     };
     const onEnded = () => {
       setProgress(1);
-      if (index < scenes.length - 1) {
-        goTo(index + 1);
-      } else {
-        setPlaying(false);
-      }
+      if (index < scenes.length - 1) goTo(index + 1);
+      else setPlaying(false);
     };
     audio.addEventListener("timeupdate", onTime);
     audio.addEventListener("ended", onEnded);
@@ -150,79 +170,109 @@ export function VisualLesson({
       ? (elapsedBefore + progress * (scene?.durationSec || 4)) / totalDuration
       : 0;
 
+  const beatIndex = useMemo(() => {
+    if (!scene?.beats?.length) return undefined;
+    const t = progress * (scene.durationSec || 4);
+    let idx = 0;
+    for (let i = 0; i < scene.beats.length; i++) {
+      if ((scene.beats[i]?.atSec || 0) <= t) idx = i;
+    }
+    return idx;
+  }, [scene, progress]);
+
   function togglePlay() {
     if (quizGate) return;
     setPlaying((p) => !p);
   }
 
   function cycleSpeed() {
-    setSpeed((s) => (s === 1 ? 1.25 : s === 1.25 ? 1.5 : 1));
+    setSpeed((s) => (s === 1 ? 1.25 : s === 1.25 ? 0.75 : 1));
+  }
+
+  function replayScene() {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.currentTime = 0;
+      void audio.play().catch(() => undefined);
+    }
+    setProgress(0);
+    setPlaying(true);
+  }
+
+  function seekOverall(clientX: number) {
+    const el = seekRef.current;
+    if (!el || !totalDuration) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const target = ratio * totalDuration;
+    let acc = 0;
+    for (let i = 0; i < scenes.length; i++) {
+      const dur = scenes[i]!.durationSec || 4;
+      if (target <= acc + dur) {
+        const local = (target - acc) / dur;
+        setIndex(i);
+        setProgress(local);
+        setQuizGate(scenes[i]?.visual.type === "quiz");
+        const audio = audioRef.current;
+        if (audio && scenes[i]?.audioUrl) {
+          audio.src = scenes[i]!.audioUrl!;
+          const applySeek = () => {
+            audio.currentTime = local * (audio.duration || dur);
+            if (playing) void audio.play().catch(() => undefined);
+          };
+          if (audio.readyState >= 1) applySeek();
+          else audio.addEventListener("loadedmetadata", applySeek, { once: true });
+        }
+        return;
+      }
+      acc += dur;
+    }
   }
 
   if (!scene) return null;
 
+  const title =
+    scene.title ||
+    scene.onScreen ||
+    (scene.visual.type === "quiz" ? "Quick check" : plan.title);
+
   return (
     <div
       className={cn(
-        "flex flex-col rounded-3xl border border-slate-200 shadow-[var(--shadow-soft)] overflow-hidden",
+        "flex flex-col rounded-3xl border border-slate-200 shadow-[var(--shadow-soft)] overflow-hidden bg-slate-950",
         className,
       )}
       dir={plan.language === "ur" ? "rtl" : "ltr"}
     >
       <audio ref={audioRef} preload="auto" playsInline />
 
-      {/* Stage grows with content — no fixed aspect-ratio crop */}
-      <div className="bg-[radial-gradient(circle_at_20%_20%,#fff7ed,transparent_45%),radial-gradient(circle_at_80%_10%,#e0f2fe,transparent_40%),linear-gradient(160deg,#f8fafc,#eef2ff)] px-3 pt-3 sm:px-5 sm:pt-5">
-        <div className="flex items-start justify-between gap-2 mb-3">
-          <div className="min-w-0">
-            <p className="text-[11px] uppercase tracking-wide text-slate-500">
-              Visual lesson
+      <div className="relative aspect-video w-full bg-[radial-gradient(circle_at_20%_15%,#1e293b,transparent_50%),linear-gradient(160deg,#0f172a,#1e293b)]">
+        <div className="absolute inset-0 p-3 sm:p-5 flex flex-col">
+          <div className="flex items-start justify-between gap-2 mb-1">
+            <p className="text-[11px] uppercase tracking-wide text-slate-400 truncate">
+              {title}
             </p>
-            <h3 className="font-[family-name:var(--font-hand)] text-lg sm:text-xl text-slate-800 leading-tight">
-              {plan.title}
-            </h3>
-          </div>
-          {isLast && plan.answerChecked ? (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 text-xs font-medium">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-              Answer checked ✓
-            </span>
-          ) : (
-            <span className="shrink-0 rounded-full bg-white/70 px-2.5 py-1 text-xs text-slate-500">
+            <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-slate-300">
               {index + 1}/{scenes.length}
             </span>
-          )}
-        </div>
+          </div>
 
-        <div className="rounded-2xl bg-white/50 border border-white/70 min-h-[220px] sm:min-h-[280px] max-h-[min(62vh,560px)] overflow-y-auto overscroll-contain">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={index}
-              className="min-h-[220px] sm:min-h-[280px] p-3 sm:p-5"
-              initial={{ opacity: 0, x: 24 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -24 }}
-              transition={{ duration: 0.28 }}
-            >
-              {scene.visual.type === "equation_steps" ? (
-                <EquationStepsScene
+          <div className="relative flex-1 min-h-0 rounded-2xl bg-gradient-to-b from-slate-50 to-white overflow-hidden">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={index}
+                className="absolute inset-0"
+                initial={{ opacity: 0, scale: 0.98 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 1.02 }}
+                transition={{ duration: 0.28 }}
+              >
+                <SceneRenderer
                   visual={scene.visual}
-                  playing={playing}
                   progress={progress}
-                />
-              ) : null}
-              {scene.visual.type === "diagram" ? (
-                <div className="relative h-[260px] sm:h-[320px] w-full">
-                  <DiagramScene visual={scene.visual} progress={progress} />
-                </div>
-              ) : null}
-              {scene.visual.type === "key_point" ? (
-                <KeyPointScene visual={scene.visual} />
-              ) : null}
-              {scene.visual.type === "quiz" ? (
-                <QuizScene
-                  visual={scene.visual}
-                  onResolved={() => {
+                  playing={playing}
+                  beatIndex={beatIndex}
+                  onQuizResolved={() => {
                     setQuizGate(false);
                     window.setTimeout(() => {
                       if (index < scenes.length - 1) goTo(index + 1);
@@ -230,22 +280,52 @@ export function VisualLesson({
                     }, 900);
                   }}
                 />
-              ) : null}
-            </motion.div>
-          </AnimatePresence>
+              </motion.div>
+            </AnimatePresence>
+          </div>
+
+          {!isQuiz ? (
+            <div className="mt-2 min-h-[2.5rem] flex items-end justify-center">
+              <p className="max-w-[92%] rounded-lg bg-black/55 px-3 py-1.5 text-center text-xs sm:text-sm text-white leading-snug line-clamp-2">
+                {subtitleLines(scene.narration, progress)}
+              </p>
+            </div>
+          ) : null}
         </div>
       </div>
 
       <div className="bg-surface px-3 sm:px-4 py-3 space-y-2 border-t border-border">
-        <p className="text-sm text-slate-700 min-h-[2.5rem] leading-snug">
-          {scene.narration}
-        </p>
-        <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+        <div
+          ref={seekRef}
+          className="relative h-2 rounded-full bg-slate-100 cursor-pointer"
+          onClick={(e) => seekOverall(e.clientX)}
+          role="slider"
+          aria-valuenow={Math.round(overallProgress * 100)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Lesson timeline"
+        >
           <div
-            className="h-full rounded-full bg-sky-500 transition-[width] duration-150"
+            className="absolute inset-y-0 left-0 rounded-full bg-sky-500"
             style={{ width: `${Math.round(overallProgress * 100)}%` }}
           />
+          {sceneStarts.map((start, i) => (
+            <button
+              key={i}
+              type="button"
+              className="absolute top-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full border border-white bg-slate-400 hover:bg-sky-600"
+              style={{
+                left: `${totalDuration ? (start / totalDuration) * 100 : 0}%`,
+              }}
+              aria-label={`Scene ${i + 1}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                goTo(i);
+              }}
+            />
+          ))}
         </div>
+
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1">
             <Button
@@ -281,15 +361,44 @@ export function VisualLesson({
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={replayScene}
+              aria-label="Replay scene"
+            >
+              <RotateCcw className="h-4 w-4" />
+            </Button>
           </div>
-          <button
-            type="button"
-            onClick={cycleSpeed}
-            className="rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-background"
-            aria-label="Playback speed"
-          >
-            {speed}×
-          </button>
+          <div className="flex items-center gap-1">
+            {isLast && plan.answerChecked ? (
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 text-[10px] font-medium">
+                <CheckCircle2 className="h-3 w-3" aria-hidden />
+                Checked
+              </span>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setMuted((m) => !m)}
+              className="rounded-lg border border-border px-2 py-1 text-slate-600 hover:bg-background"
+              aria-label={muted ? "Unmute" : "Mute"}
+            >
+              {muted ? (
+                <VolumeX className="h-4 w-4" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={cycleSpeed}
+              className="rounded-lg border border-border px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-background"
+              aria-label="Playback speed"
+            >
+              {speed}×
+            </button>
+          </div>
         </div>
       </div>
     </div>

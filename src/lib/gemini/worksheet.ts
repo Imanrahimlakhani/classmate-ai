@@ -97,7 +97,9 @@ Return ONLY the JSON.`,
       systemInstruction: WORKSHEET_SYSTEM,
       temperature: 0.2,
       responseMimeType: "application/json",
-      responseSchema: worksheetSchema,
+      // Soft JSON only — deep responseSchema + large images has hung/OOM'd the
+      // Node process under Turbopack. Cap output so scans finish reliably.
+      maxOutputTokens: 4096,
     },
   });
 

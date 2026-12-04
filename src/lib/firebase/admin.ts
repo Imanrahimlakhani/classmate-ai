@@ -56,7 +56,7 @@ function createAdminApp(): App {
 
   if (serviceAccount) {
     console.info(
-      `[firebase-admin] using service account ${serviceAccount.client_email || "(json)"}`,
+      `[firebase-admin] using service account ${(serviceAccount as { clientEmail?: string; client_email?: string }).clientEmail || (serviceAccount as { client_email?: string }).client_email || "(json)"}`,
     );
     return initializeApp({
       credential: cert(serviceAccount),

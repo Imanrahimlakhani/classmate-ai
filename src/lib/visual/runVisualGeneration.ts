@@ -175,6 +175,16 @@ export async function runVisualGeneration(generationId: string): Promise<{
           { merge: true },
         );
       },
+      onProgress: async (pct, label) => {
+        await genRef.set(
+          {
+            progressPct: pct,
+            progressLabel: label,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true },
+        );
+      },
     });
 
     if (watchdogFired) {

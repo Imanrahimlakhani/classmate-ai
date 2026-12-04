@@ -9,9 +9,26 @@ import {
 } from "@/lib/visual/latexMath";
 import { repairEquationScene } from "@/lib/visual/planAgent";
 
+function isEquation(scene: VisualScene): boolean {
+  return (
+    scene.visual.type === "equationSteps" ||
+    scene.visual.type === "equation_steps"
+  );
+}
+
+function equationSteps(scene: VisualScene) {
+  if (
+    scene.visual.type === "equationSteps" ||
+    scene.visual.type === "equation_steps"
+  ) {
+    return scene.visual.steps;
+  }
+  return [];
+}
+
 function validateEquationScene(scene: VisualScene): string | null {
-  if (scene.visual.type !== "equation_steps") return null;
-  const steps = scene.visual.steps;
+  if (!isEquation(scene)) return null;
+  const steps = equationSteps(scene);
   for (let i = 1; i < steps.length; i++) {
     const prev = steps[i - 1]!;
     const next = steps[i]!;
@@ -22,6 +39,13 @@ function validateEquationScene(scene: VisualScene): string | null {
   return null;
 }
 
+function isKey(scene: VisualScene): boolean {
+  return (
+    scene.visual.type === "keyIdea" ||
+    scene.visual.type === "key_point"
+  );
+}
+
 export async function verifyAndRepairVisualPlan(
   plan: VisualLessonPlan,
   lesson: LessonContent,
@@ -29,7 +53,7 @@ export async function verifyAndRepairVisualPlan(
   const scenes: VisualScene[] = [];
 
   for (const scene of plan.scenes) {
-    if (scene.visual.type !== "equation_steps") {
+    if (!isEquation(scene)) {
       scenes.push(scene);
       continue;
     }
@@ -38,37 +62,33 @@ export async function verifyAndRepairVisualPlan(
     let failure = validateEquationScene(current);
     if (failure) {
       const repaired = await repairEquationScene(current, failure, lesson);
-      if (repaired && repaired.visual.type === "equation_steps") {
+      if (repaired && isEquation(repaired)) {
         current = repaired;
         failure = validateEquationScene(current);
       }
     }
 
-    if (failure || current.visual.type !== "equation_steps") {
-      // Drop broken algebra scene rather than teaching wrong math.
+    if (failure || !isEquation(current)) {
       continue;
-    }
-
-    const last = current.visual.steps[current.visual.steps.length - 1];
-    if (last && !matchesFinalAnswer(last.latex, lesson.finalAnswer)) {
-      // Soft warning only — many lessons are multi-part; keep scene if steps are valid.
     }
 
     scenes.push(current);
   }
 
-  // Ensure we still end with recap + quiz if possible.
   const hasQuiz = scenes.some((s) => s.visual.type === "quiz");
-  const hasKey = scenes.some((s) => s.visual.type === "key_point");
+  const hasKey = scenes.some(isKey);
   if (!hasKey) {
     scenes.push({
       narration:
         lesson.language === "ur"
           ? "چلو اہم بات یاد رکھتے ہیں۔"
           : "Let's lock in the big idea.",
+      title: "Key idea",
+      onScreen: "Remember this",
+      beats: [],
       visual: {
-        type: "key_point",
-        text: lesson.finalAnswer.slice(0, 180),
+        type: "keyIdea",
+        text: lesson.finalAnswer.slice(0, 100),
         emoji: "✨",
       },
     });
@@ -79,6 +99,9 @@ export async function verifyAndRepairVisualPlan(
         lesson.language === "ur"
           ? "اب ایک چھوٹا سا سوال۔"
           : "Quick check — tap what you think.",
+      title: "Quick check",
+      onScreen: "Quiz",
+      beats: [],
       visual: {
         type: "quiz",
         question:
@@ -94,11 +117,10 @@ export async function verifyAndRepairVisualPlan(
     });
   }
 
-  // If algebra repair dropped scenes, pad with section key-points so coverage stays full.
   const quizIndex = scenes.findIndex((s) => s.visual.type === "quiz");
   const insertAt = quizIndex >= 0 ? quizIndex : scenes.length;
   let sectionPad = 0;
-  while (scenes.length < 8 && sectionPad < (lesson.sections || []).length) {
+  while (scenes.length < 6 && sectionPad < (lesson.sections || []).length) {
     const section = lesson.sections[sectionPad]!;
     sectionPad += 1;
     scenes.splice(insertAt + sectionPad - 1, 0, {
@@ -106,9 +128,12 @@ export async function verifyAndRepairVisualPlan(
         lesson.language === "ur"
           ? `اب ${section.heading} دیکھتے ہیں۔`
           : `Next, let's cover ${section.heading}.`,
+      title: section.heading.slice(0, 40),
+      onScreen: section.heading.slice(0, 40),
+      beats: [],
       visual: {
-        type: "key_point",
-        text: `${section.heading}: ${section.body}`.slice(0, 280),
+        type: "keyIdea",
+        text: `${section.heading}`.slice(0, 80),
         emoji: "📘",
       },
     });
@@ -118,24 +143,20 @@ export async function verifyAndRepairVisualPlan(
     throw new Error("Visual lesson lost too many scenes during verification.");
   }
 
-  if (scenes.length > 18) {
+  if (scenes.length > 12) {
     const quiz = scenes.filter((s) => s.visual.type === "quiz").slice(-1);
     const body = scenes
       .filter((s) => s.visual.type !== "quiz")
-      .slice(0, 18 - quiz.length);
+      .slice(0, 12 - quiz.length);
     scenes.length = 0;
     scenes.push(...body, ...quiz);
   }
 
-  // Final answer badge: mark checked when last algebra/final content aligns.
-  const lastEq = [...scenes]
-    .reverse()
-    .find((s) => s.visual.type === "equation_steps");
+  const lastEq = [...scenes].reverse().find(isEquation);
+  const steps = lastEq ? equationSteps(lastEq) : [];
   const answerChecked = lastEq
     ? matchesFinalAnswer(
-        lastEq.visual.type === "equation_steps"
-          ? lastEq.visual.steps[lastEq.visual.steps.length - 1]?.latex || ""
-          : "",
+        steps[steps.length - 1]?.latex || "",
         lesson.finalAnswer,
       )
     : true;

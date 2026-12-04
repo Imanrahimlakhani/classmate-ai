@@ -2,17 +2,20 @@
 
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
-import { DiagramIcon } from "@/components/visual/icons";
+import { VisualIcon } from "@/components/visual/icons";
 import { KatexLine } from "@/components/visual/KatexLine";
 
 export function DiagramScene({
   visual,
   progress,
 }: {
-  visual: Extract<SceneVisual, { type: "diagram" }>;
+  visual: Extract<SceneVisual, { type: "diagram" | "processFlow" }>;
   progress: number;
 }) {
-  const nodeCount = visual.nodes.length;
+  const nodes = "nodes" in visual ? visual.nodes : [];
+  const edges = "edges" in visual ? visual.edges : [];
+  const caption = "caption" in visual ? visual.caption : undefined;
+  const nodeCount = nodes.length;
   const visibleNodes = Math.max(
     1,
     Math.ceil(progress * Math.max(nodeCount, 1)),
@@ -22,11 +25,11 @@ export function DiagramScene({
   return (
     <div className="relative h-full w-full">
       <svg className="absolute inset-0 h-full w-full" aria-hidden>
-        {visual.edges.map((edge, i) => {
-          const from = visual.nodes.find((n) => n.id === edge.from);
-          const to = visual.nodes.find((n) => n.id === edge.to);
+        {edges.map((edge, i) => {
+          const from = nodes.find((n) => n.id === edge.from);
+          const to = nodes.find((n) => n.id === edge.to);
           if (!from || !to) return null;
-          const delay = i / Math.max(visual.edges.length, 1);
+          const delay = i / Math.max(edges.length, 1);
           const show = edgeProgress > delay;
           return (
             <g key={`${edge.from}-${edge.to}-${i}`}>
@@ -61,7 +64,7 @@ export function DiagramScene({
         })}
       </svg>
 
-      {visual.nodes.map((node, i) => {
+      {nodes.map((node, i) => {
         const show = i < visibleNodes;
         return (
           <motion.div
@@ -76,7 +79,7 @@ export function DiagramScene({
             }
             transition={{ type: "spring", stiffness: 260, damping: 18 }}
           >
-            <DiagramIcon icon={node.icon} color={node.color} />
+            <VisualIcon id={node.icon || "generic"} className="h-10 w-10" />
             <span className="rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-slate-700 shadow-sm">
               {node.label}
             </span>
@@ -84,12 +87,12 @@ export function DiagramScene({
         );
       })}
 
-      {visual.caption ? (
+      {caption ? (
         <div className="absolute bottom-3 left-1/2 w-[90%] max-w-lg -translate-x-1/2 rounded-2xl bg-white/90 px-4 py-2 text-center shadow-sm border border-slate-200">
-          {/[\\^_{}]/.test(visual.caption) ? (
-            <KatexLine latex={visual.caption} display={false} className="text-base!" />
+          {/[\\^_{}]/.test(caption) ? (
+            <KatexLine latex={caption} display={false} className="text-base!" />
           ) : (
-            <p className="text-sm text-slate-700">{visual.caption}</p>
+            <p className="text-sm text-slate-700">{caption}</p>
           )}
         </div>
       ) : null}
