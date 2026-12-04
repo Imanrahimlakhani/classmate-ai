@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
-import { Copy, Video } from "lucide-react";
+import { Copy, Sparkles } from "lucide-react";
 import { VIDEO_ENABLED, config } from "@/lib/config";
 import {
   requestVideoGeneration,
@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/Textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { VerificationBadge } from "@/components/lesson/VerificationBadge";
 import { CreditConfirmModal } from "@/components/lesson/CreditConfirmModal";
-import { VideoPlayer } from "@/components/lesson/VideoPlayer";
+import { VisualLessonHost } from "@/components/visual/VisualLessonHost";
 import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
 import { AdaptiveCheck } from "@/components/lesson/AdaptiveCheck";
 import { LessonVisualAid } from "@/components/lesson/LessonVisualAid";
@@ -43,10 +43,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   );
   const isUrdu = content.language === "ur" || preferredLanguage === "ur";
   const [generationId, setGenerationId] = useState<string | undefined>(
-    initial.videoGeneration?.generationId,
-  );
-  const [videoUrl, setVideoUrl] = useState<string | undefined>(
-    initial.videoGeneration?.videoUrl ?? initial.videoGeneration?.signedUrl,
+    initial.videoGeneration?.generationId || undefined,
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [videoLoading, setVideoLoading] = useState(false);
@@ -95,11 +92,14 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
     try {
       const clientRequestId = uuidv4();
       const res = await requestVideoGeneration({ lessonId, clientRequestId });
-      setGenerationId(res.generationId);
-      setVideoUrl(undefined);
+      if (res.generationId) {
+        setGenerationId(res.generationId);
+      }
       await refreshProfile();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Video request failed.");
+      setError(
+        err instanceof Error ? err.message : "Visual lesson request failed.",
+      );
     } finally {
       setVideoLoading(false);
       setConfirmOpen(false);
@@ -269,28 +269,26 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
       {VIDEO_ENABLED ? (
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-            <CardTitle>Video lesson</CardTitle>
-            {!generationId && !videoUrl ? (
+            <CardTitle>Visual lesson</CardTitle>
+            {!generationId ? (
               <Button
                 type="button"
                 onClick={() => setConfirmOpen(true)}
                 disabled={credits < config.credits.videoCost}
               >
-                <Video className="h-4 w-4" aria-hidden />
-                Generate video ({config.credits.videoCost} credits)
+                <Sparkles className="h-4 w-4" aria-hidden />
+                Generate visual lesson ({config.credits.videoCost} credits)
               </Button>
             ) : null}
           </CardHeader>
           <CardContent>
-            {generationId || videoUrl ? (
-              <VideoPlayer
-                generationId={generationId ?? ""}
-                initialUrl={videoUrl}
-              />
+            {generationId ? (
+              <VisualLessonHost generationId={generationId} />
             ) : (
               <p className="text-sm text-foreground-muted">
-                Turn this lesson into a narrated whiteboard-style video when you
-                are ready.
+                Get an animated, narrated visual walkthrough — equations step by
+                step, diagrams, and a quick quiz. Works on mobile; no video
+                download.
               </p>
             )}
           </CardContent>
@@ -360,7 +358,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
                     : "border-border bg-background hover:border-primary/40",
                 )}
               >
-                Video ({config.credits.videoCost} credits)
+                Visual ({config.credits.videoCost} credits)
               </button>
             </div>
           ) : null}
@@ -375,7 +373,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
             }
           >
             {VIDEO_ENABLED && followMode === "video"
-              ? "Send follow-up as video"
+              ? "Send follow-up as visual lesson"
               : "Send written follow-up"}
           </Button>
         </CardContent>

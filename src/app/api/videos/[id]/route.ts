@@ -2,6 +2,25 @@ import { NextResponse } from "next/server";
 import { AuthError, verifyBearerToken } from "@/lib/auth/verify-request";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getSignedVideoUrl } from "@/lib/storage/gcs";
+import type { VisualLessonPlan } from "@/lib/schemas/visualLesson";
+
+async function signVisualPlan(
+  plan: VisualLessonPlan | null | undefined,
+): Promise<VisualLessonPlan | null> {
+  if (!plan?.scenes?.length) return plan ?? null;
+  const scenes = await Promise.all(
+    plan.scenes.map(async (scene) => {
+      if (!scene.audioStoragePath) return scene;
+      try {
+        const audioUrl = await getSignedVideoUrl(String(scene.audioStoragePath));
+        return { ...scene, audioUrl };
+      } catch {
+        return scene;
+      }
+    }),
+  );
+  return { ...plan, scenes };
+}
 
 export async function GET(
   request: Request,
@@ -20,11 +39,26 @@ export async function GET(
     }
 
     let videoUrl = generation.videoUrl as string | undefined;
-    if (generation.status === "COMPLETED" && generation.storagePath) {
+    if (
+      generation.status === "COMPLETED" &&
+      generation.storagePath &&
+      generation.kind !== "visual_lesson"
+    ) {
       videoUrl = await getSignedVideoUrl(String(generation.storagePath));
     }
 
-    return NextResponse.json({ generation: { ...generation, videoUrl } });
+    const visualPlan =
+      generation.status === "COMPLETED"
+        ? await signVisualPlan(generation.visualPlan as VisualLessonPlan)
+        : generation.visualPlan ?? null;
+
+    return NextResponse.json({
+      generation: {
+        ...generation,
+        videoUrl,
+        visualPlan,
+      },
+    });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
@@ -36,7 +70,7 @@ export async function GET(
       {
         error:
           /sign|client_email|credentials|authentication/i.test(detail)
-            ? "Video is ready but playback URL could not be signed yet. Please retry."
+            ? "Lesson audio is ready but playback URL could not be signed yet. Please retry."
             : detail,
       },
       { status: 500 },

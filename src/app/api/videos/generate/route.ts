@@ -17,7 +17,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Video lessons are temporarily unavailable for this demo. Use written mode.",
+            "Visual lessons are temporarily unavailable. Use written mode.",
         },
         { status: 503 },
       );
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         generation: existing,
         reused: true,
-        message: "A completed video already exists for this lesson. Replay is free.",
+        message: "A completed visual lesson already exists. Replay is free.",
       });
     }
 
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     if (credits < VIDEO_CREDIT_COST) {
       return NextResponse.json(
         {
-          error: `You need ${VIDEO_CREDIT_COST} credits to generate this video. Your current balance is insufficient.`,
+          error: `You need ${VIDEO_CREDIT_COST} credits for a visual lesson. Your current balance is insufficient.`,
           credits,
           required: VIDEO_CREDIT_COST,
         },
@@ -106,6 +106,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         generationId,
         status: "QUEUED",
+        kind: "visual_lesson",
         credits: charged.credits,
         creditsCharged: VIDEO_CREDIT_COST,
       });
@@ -125,7 +126,7 @@ export async function POST(request: Request) {
       if (message === "INSUFFICIENT_CREDITS") {
         return NextResponse.json(
           {
-            error: `You need ${VIDEO_CREDIT_COST} credits to generate this video. Your current balance is insufficient.`,
+            error: `You need ${VIDEO_CREDIT_COST} credits for a visual lesson. Your current balance is insufficient.`,
           },
           { status: 402 },
         );
@@ -136,7 +137,10 @@ export async function POST(request: Request) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error("video generate failed", error);
-    return NextResponse.json({ error: "Failed to start video generation." }, { status: 500 });
+    console.error("visual lesson generate failed", error);
+    return NextResponse.json(
+      { error: "Failed to start visual lesson generation." },
+      { status: 500 },
+    );
   }
 }

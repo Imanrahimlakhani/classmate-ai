@@ -124,6 +124,8 @@ export interface LessonDetailResponse {
     videoUrl?: string;
     signedUrl?: string;
     errorMessage?: string;
+    kind?: string;
+    visualPlan?: import("@/lib/schemas/visualLesson").VisualLessonPlan | null;
   } | null;
 }
 
@@ -175,6 +177,11 @@ function normalizeLesson(
           videoUrl: latestVideo.videoUrl as string | undefined,
           signedUrl: latestVideo.signedUrl as string | undefined,
           errorMessage: latestVideo.errorMessage as string | undefined,
+          kind: latestVideo.kind as string | undefined,
+          visualPlan: (latestVideo.visualPlan as
+            | import("@/lib/schemas/visualLesson").VisualLessonPlan
+            | null
+            | undefined) ?? null,
         }
       : null,
   };
@@ -468,11 +475,12 @@ export async function submitFollowUp(
 export async function requestVideoGeneration(payload: {
   lessonId: string;
   clientRequestId: string;
-}): Promise<{ generationId: string; status?: string }> {
+}): Promise<{ generationId: string; status?: string; reused?: boolean }> {
   const res = await apiFetch<{
     generationId?: string;
-    generation?: { generationId?: string; id?: string };
+    generation?: { generationId?: string; id?: string; status?: string };
     status?: string;
+    reused?: boolean;
   }>("/api/videos/generate", {
     method: "POST",
     body: JSON.stringify(payload),
@@ -482,7 +490,11 @@ export async function requestVideoGeneration(payload: {
     res.generation?.generationId ??
     res.generation?.id ??
     "";
-  return { generationId, status: res.status };
+  return {
+    generationId,
+    status: res.status ?? res.generation?.status,
+    reused: res.reused,
+  };
 }
 
 export async function getVideoGeneration(generationId: string): Promise<{
@@ -491,6 +503,8 @@ export async function getVideoGeneration(generationId: string): Promise<{
   videoUrl?: string;
   signedUrl?: string;
   errorMessage?: string;
+  kind?: string;
+  visualPlan?: import("@/lib/schemas/visualLesson").VisualLessonPlan | null;
 }> {
   const res = await apiFetch<{
     generation: Record<string, unknown>;
@@ -502,5 +516,10 @@ export async function getVideoGeneration(generationId: string): Promise<{
     videoUrl: g.videoUrl as string | undefined,
     signedUrl: g.signedUrl as string | undefined,
     errorMessage: g.errorMessage as string | undefined,
+    kind: g.kind as string | undefined,
+    visualPlan: (g.visualPlan as
+      | import("@/lib/schemas/visualLesson").VisualLessonPlan
+      | null
+      | undefined) ?? null,
   };
 }

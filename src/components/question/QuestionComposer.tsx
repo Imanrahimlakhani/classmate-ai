@@ -349,7 +349,7 @@ export function QuestionComposer({
               )}
               onClick={() => setMode("video")}
             >
-              Video ({config.credits.videoCost} credits)
+              Visual ({config.credits.videoCost} credits)
             </button>
           </div>
         ) : (

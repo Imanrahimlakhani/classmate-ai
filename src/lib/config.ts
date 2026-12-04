@@ -46,8 +46,8 @@ export const config = {
   },
   video: {
     maxDurationSec: 90,
-    /** Hide unreliable video generation during live judging demos. */
-    enabled: false,
+    /** Browser visual lesson player (animated + narrated). */
+    enabled: true,
   },
 } as const;
 

@@ -26,8 +26,8 @@ export function CreditConfirmModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Generate video lesson?"
-      description={`This uses ${cost} credits. You currently have ${credits}.`}
+      title="Generate visual lesson?"
+      description={`Creates an animated, narrated walkthrough with quiz for ${cost} credits. You currently have ${credits}.`}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
         <Button type="button" variant="secondary" onClick={onClose}>

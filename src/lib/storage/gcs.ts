@@ -155,6 +155,21 @@ export async function uploadVideoFile(
   return `gs://${bucketName}/${destinationPath}`;
 }
 
+export async function uploadBuffer(
+  data: Buffer,
+  destinationPath: string,
+  contentType: string,
+): Promise<string> {
+  const bucketName = getBucketName();
+  const storage = await getSignerStorage();
+  await storage.bucket(bucketName).file(destinationPath).save(data, {
+    contentType,
+    resumable: false,
+    metadata: { cacheControl: "private, max-age=3600" },
+  });
+  return `gs://${bucketName}/${destinationPath}`;
+}
+
 export async function getSignedUrl(
   objectPath: string,
   expiresInMinutes = 60,

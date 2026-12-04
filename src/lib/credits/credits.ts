@@ -374,6 +374,7 @@ async function chargeVideoCreditsApi(
       lessonId: input.lessonId,
       clientRequestId: input.clientRequestId,
       status: "QUEUED",
+      kind: "visual_lesson",
       creditsCharged: VIDEO_CREDIT_COST,
       refundStatus: "NONE",
       createdAt: now,
