@@ -16,16 +16,16 @@ export function InlineLessonLoader({
 }) {
   const [lesson, setLesson] = useState<LessonDetailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pct, setPct] = useState(12);
+  const [pct, setPct] = useState(8);
 
   useEffect(() => {
     let cancelled = false;
     setLesson(null);
     setError(null);
-    setPct(12);
+    setPct(8);
     const bump = window.setInterval(() => {
-      setPct((p) => Math.min(88, p + 7));
-    }, 400);
+      setPct((p) => Math.min(86, Math.max(p, p + 6)));
+    }, 350);
     void getLesson(lessonId)
       .then((data) => {
         if (!cancelled) {
@@ -55,18 +55,24 @@ export function InlineLessonLoader({
       />
     );
   }
+
   if (!lesson) {
     return (
       <TeacherPrepStage
-        phase={autoStartVisual ? "understanding" : "explaining"}
+        phase={autoStartVisual ? "planning" : "explaining"}
         progressPct={pct}
         progressLabel={
           autoStartVisual
-            ? "Opening your visual lesson"
-            : "Opening your lesson"
+            ? "Opening your visual lesson…"
+            : "Opening your lesson…"
         }
         language="en"
-        subject="General"
+        subject={autoStartVisual ? "Visual lesson" : "Lesson"}
+        questionPreview={
+          autoStartVisual
+            ? "Warming up the chalkboard for your explainer…"
+            : "Getting your notes ready…"
+        }
       />
     );
   }

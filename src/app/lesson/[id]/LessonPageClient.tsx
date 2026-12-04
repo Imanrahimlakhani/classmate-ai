@@ -88,10 +88,16 @@ export function LessonPageClient({ lessonId }: { lessonId: string }) {
           </div>
           {authLoading || loading ? (
             <TeacherPrepStage
-              phase="explaining"
+              phase={autoStartVisual ? "planning" : "explaining"}
               progressPct={40}
-              progressLabel="Opening your lesson"
+              progressLabel={
+                autoStartVisual
+                  ? "Opening your visual lesson…"
+                  : "Opening your lesson…"
+              }
               language="en"
+              subject={autoStartVisual ? "Visual lesson" : "Lesson"}
+              questionPreview="Getting the chalkboard ready…"
             />
           ) : error || !lesson ? (
             <p className="text-center text-foreground-muted" role="alert">
