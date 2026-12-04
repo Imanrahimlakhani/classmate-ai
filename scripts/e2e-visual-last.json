@@ -1,0 +1,194 @@
+{
+  "question": "Ali and Bilal share profits and losses 3:2. Net income Rs. 150,000. Interest on capital and Bilal salary. Explain adjustments and profit distribution.",
+  "lessonId": "51c30945-52f9-4732-b254-406c9836dbcf",
+  "generationId": "ddd969de-8c81-47c9-b50f-dc7dfaf63e25",
+  "generation": {
+    "generationId": "ddd969de-8c81-47c9-b50f-dc7dfaf63e25",
+    "userId": "0xy1489pSTb1FoXVzIMR9HhHxim2",
+    "lessonId": "51c30945-52f9-4732-b254-406c9836dbcf",
+    "clientRequestId": "aded453e-e38d-4553-90ea-2fee8fba5304",
+    "kind": "visual_lesson",
+    "creditsCharged": 5,
+    "refundStatus": "NONE",
+    "createdAt": "2026-12-04T13:59:16.000Z",
+    "location": "global",
+    "model": "gemini-3.5-flash",
+    "partialReady": true,
+    "visualPlan": {
+      "language": "en",
+      "title": "Partnership Profit Distribution and Adjustments",
+      "answerChecked": true,
+      "scenes": [
+        {
+          "narration": "Hello QT! Welcome to today's session on partnership accounting. Today, we will explore how to adjust and distribute a net income of Rs. 150,000 between partners Ali and Bilal using a Profit & Loss Appropriation Account.",
+          "visual": {
+            "type": "key_point",
+            "text": "Profit & Loss Appropriation Account",
+            "emoji": "💡"
+          },
+          "audioStoragePath": "gs://gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-0.mp3",
+          "durationSec": 15.49655172413793,
+          "audioUrl": "https://storage.googleapis.com/gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-0.mp3?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=classmate-runtime%40gdp-event-tcbkeb.iam.gserviceaccount.com%2F20261204%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261204T140015Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=87046af257f1f124de3fd9a02dde6f7efa4338e943345f2192a8a46d6d38fbcbb65e34ae43e78f0ca13529e210a4a9162472aa5f69b7399308a4295b5c0f58638f1692f022dddf2b07feb8fada2475cc09b37b728ad407df9660d4b051b14cee5d08aaff5a54cf37a79ed192fcebdae995dc52b8dd7b97ca15a9990e377c81a35ba486e46c5391a8503d085ec193ad413bb71e31876c4a8d7827b550b33d9cb8336d9b8d94c7504de2323132e12dec36f1bf5e84fbe699bae5e6041d14ae1faab163c1f02dd118a57a4e957ff198e5304400680ef60b56acdc6dcf259b8921d90e43a446939a7f74cc8f3e9de0ea1c463d82e0a9ac0611941d1e8b78f2314c68"
+        },
+        {
+          "narration": "Unlike regular business expenses, interest on capital and partner salaries are appropriations of profit. We map out the flow from Net Income, through these specific adjustments, down to the final distributable residual profit.",
+          "visual": {
+            "type": "diagram",
+            "nodes": [
+              {
+                "id": "net_income",
+                "label": "Net Income\nRs. 150,000",
+                "icon": "generic",
+                "x": 50,
+                "y": 15
+              },
+              {
+                "id": "appropriations",
+                "label": "Appropriations\n(Interest & Salary)",
+                "icon": "generic",
+                "x": 50,
+                "y": 50
+              },
+              {
+                "id": "residual",
+                "label": "Residual Profit\nRs. 127,200",
+                "icon": "generic",
+                "x": 50,
+                "y": 85
+              }
+            ],
+            "edges": [
+              {
+                "from": "net_income",
+                "to": "appropriations",
+                "label": "Less: Rs. 22,800"
+              },
+              {
+                "from": "appropriations",
+                "to": "residual",
+                "label": "Remaining"
+              }
+            ]
+          },
+          "audioStoragePath": "gs://gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-1.mp3",
+          "durationSec": 14.255172413793103,
+          "audioUrl": "https://storage.googleapis.com/gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-1.mp3?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=classmate-runtime%40gdp-event-tcbkeb.iam.gserviceaccount.com%2F20261204%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261204T140015Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=54f1efe76ce0f318c406118e8a9d591271a64185c82fd10dfaa32386dd64a4b9451dd72691c8c333dce533244c06146fa4dc3c680921e1dcfb875c20aa1047121a319eff0bfc12a9c1fa70211746366b9a98ac68e18001442a2b7aa88bce35983cec1e49c75fcbb432674f3965e7e1ad6f1bf9afebc43f84299a18c435d206cb39e72e8ef0d55da4cbb77caa34160240e0f918d82e36a461a5711f56f5f6f3f3cc3ce716da3c224547a05c2b749a024c84b34ed983f2aae0a7f7b2dd49b7f1d093d9489776b2f83aad4fcf406850df1b0b5aa6832d92ba3e718bbe33d206bd625fb828c9db0fe40855aff2fe0d6d285cf1f2eb36cf448d2483ed4eb6ddf56b1a"
+        },
+        {
+          "narration": "Remember, QT, partner salaries and interest on capital are not operating expenses on the Income Statement. They are recorded in the Profit & Loss Appropriation Account as allocations of net profit.",
+          "visual": {
+            "type": "key_point",
+            "text": "Appropriations vs. Expenses",
+            "emoji": "💡"
+          },
+          "audioStoragePath": "gs://gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-2.mp3",
+          "durationSec": 13.427586206896551,
+          "audioUrl": "https://storage.googleapis.com/gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-2.mp3?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=classmate-runtime%40gdp-event-tcbkeb.iam.gserviceaccount.com%2F20261204%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261204T140015Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=01135254da9da461f3cec950e133d5dfea63007998b844c2efab71b2430d4ad83834c6830243addb2526629b3dda1e662bf9f62eaa4c648c4025bf3695ca61c20257aa007f197da348e7c24d1c19e07591751f8173aea5778f0e12df6af7e74a772504ee81d569c03287863cfa0f4792d29260595757f239c6a71faef48eb1b7f5a2efc6b77e4dca797634c609a548ea8dd92adb496296f6227e3a1d9db8fb696b205483bd2e533b926ba9d8ba694f7bc7f991def2bf2c90e53712335d69945514e089916fd4bcaf1a8cb300742fee01dc5317930867b43549a3c3f9878517247714de08512cbdb834a787be82c6f7c2ebb19b525c723b9214904a3123ca59e9"
+        },
+        {
+          "narration": "To wrap up, let's look at how these balance out in the ledger. The total credits of Rs. 150,000 perfectly match our total debits, including interest, salary, and profit shares.",
+          "visual": {
+            "type": "diagram",
+            "nodes": [
+              {
+                "id": "ledger",
+                "label": "P&L Appropriation Ledger",
+                "icon": "generic",
+                "x": 50,
+                "y": 15
+              },
+              {
+                "id": "debits",
+                "label": "Debits (Appropriations)\nRs. 150,000",
+                "icon": "generic",
+                "x": 25,
+                "y": 65
+              },
+              {
+                "id": "credits",
+                "label": "Credits (Net Profit)\nRs. 150,000",
+                "icon": "generic",
+                "x": 75,
+                "y": 65
+              }
+            ],
+            "edges": [
+              {
+                "from": "ledger",
+                "to": "debits",
+                "label": "Interest, Salary, Share"
+              },
+              {
+                "from": "ledger",
+                "to": "credits",
+                "label": "Net Profit b/d"
+              }
+            ]
+          },
+          "audioStoragePath": "gs://gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-3.mp3",
+          "durationSec": 13.013793103448275,
+          "audioUrl": "https://storage.googleapis.com/gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-3.mp3?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=classmate-runtime%40gdp-event-tcbkeb.iam.gserviceaccount.com%2F20261204%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261204T140015Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=61f98ef011b0c7e82b26a2f74932eff4453e7513c1cb4868ba21f7610699ee182c842935b1e3748c61fdecbd8332430159473edd2f7dde5c813ba6926058cf231889ae22b1fbc14bbb746a261c1ee9ebecfa979b7318408bbbe681ba15ee149c5c8e084ba0ec6637bf6875c25bd5b61c1abb7a2fc961a3f9b6afb1ee009f54e0787c1bc4df6fadfbee2e8f04a2c9503b35e487a57056974c0046f1588ee3ebba203ca537ab1273c3af40ecadb4da5cdb314ef9ae320ece0312ca6d1e0b6c725d5b23e5f7586cb274b8a0f23c10f4777c092648f1df8b72841773078971b70d8733d3ace6a193b533906959df96a2b61bc32451472d2118704636541e142ebe2b"
+        },
+        {
+          "narration": "Next, let's cover 1. Understanding Partnership Appropriations.",
+          "visual": {
+            "type": "key_point",
+            "text": "1. Understanding Partnership Appropriations: In a partnership, payments like **Interest on Capital** and **Partner Salaries** are not treated as regular operating expenses on the Income Statement. Instead, they are considered **appropriations of profit**.\n\nThis means we first det",
+            "emoji": "📘"
+          },
+          "audioStoragePath": "gs://gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-4.mp3",
+          "durationSec": 3.496551724137931,
+          "audioUrl": "https://storage.googleapis.com/gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-4.mp3?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=classmate-runtime%40gdp-event-tcbkeb.iam.gserviceaccount.com%2F20261204%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261204T140015Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=68f9dcd093c8ecffcd7adcf1416243b3a6cedcc3e228c842d32c73f5e06b2d0ec8c823020bad70ec9cf19dad615b5383478c42488a8acf45cad75b091ebe282aecaffd2d8be87babaeadb818ab064dc14c7f1f0e7bca157e26c1638de1b023bccaf4f67f0ec0a2999c3b3a0da6b13272efca842c0b4af1a18d9d4ce1b09ebe528361664f4f922e6b9376153fad31f323d9eb350bc6f3b017cd8e53d0d53547c54fb88913257acb3621019acf52eadfd3e536447a2eb617d4d77395ae372aae7b79529cb6b34529a4a11713f48967cda4b0d94c37df9263e4eed9e8022a4b62aa3da58ed649f6c77e800e47e6a7c05e7a3970321a110b6ec965fc915cb2e82658"
+        },
+        {
+          "narration": "Next, let's cover 2. Setting Up Our Illustrative Example.",
+          "visual": {
+            "type": "key_point",
+            "text": "2. Setting Up Our Illustrative Example: To make this highly practical, let's use a standard set of figures for our adjustments:\n* **Ali's Capital:** Rs. 100,000\n* **Bilal's Capital:** Rs. 80,000\n* **Interest on Capital Rate:** 6% per annum\n* **Bilal's Annual Salary:** Rs. 12,000\n",
+            "emoji": "📘"
+          },
+          "audioStoragePath": "gs://gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-5.mp3",
+          "durationSec": 4.324137931034483,
+          "audioUrl": "https://storage.googleapis.com/gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-5.mp3?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=classmate-runtime%40gdp-event-tcbkeb.iam.gserviceaccount.com%2F20261204%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261204T140015Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=91d9bdf626619e70dcce3b95f778a52f623e6c2db3536af7140a542d5527f1e295a9a3176eaccf12dc5ad5261e7a00eaf18a00c5ef193ae47baefab4813767b0055c83d2e3992a51e987ed19cd622077e3e1e8065b74bd3e888d041ef4a9108875130fd1a0dd31729238788c332a9e74725aa6d9d831564e0fe0214fd2a6d05e302cb8a49fbdec18568d6cdad0d0c42c5ebc58a7700ef62fdd4acd664851c3a771cfa49598f4812fbf7e7c05ac7fc33363bfed8bcd70adc313c1fcb28abb1e1fe7ac0c23b7398724b2dbc4372bc2d70ca748d6f82c12bb9ade5a7234c420f8aaf3c735bde6e5b02b17470a0bf80e06115d234a5cc7c6a9be7ad3ac34e76fa8ba"
+        },
+        {
+          "narration": "Next, let's cover 3. Calculating the Residual Profit.",
+          "visual": {
+            "type": "key_point",
+            "text": "3. Calculating the Residual Profit: Now, we subtract these appropriations from our initial Net Income of **Rs. 150,000** to find the remaining profit (also called the **residual or distributable profit**):\n\n$$\\text{Residual Profit} = \\text{Net Income} - \\text{Total Interest on Ca",
+            "emoji": "📘"
+          },
+          "audioStoragePath": "gs://gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-6.mp3",
+          "durationSec": 3.910344827586207,
+          "audioUrl": "https://storage.googleapis.com/gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-6.mp3?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=classmate-runtime%40gdp-event-tcbkeb.iam.gserviceaccount.com%2F20261204%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261204T140015Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=47ebfcd5f8e6569532003da67c81da0c70fea8be8d2478ad89b88dcc5be3ba6434a7bfeeaeab6fb6c6d99021d367341cbbf13c0c020407f76d40320d065e27ebc056bcd4c3c160248eeff6ee303a0163bb78affc3a9debea19ae3439f7052aed43993090bb99d58b6cd7b7fcafef0298102cdad6ead585ae3252bfd54f1cfbd694686c4a50ee0b66f0217d875ad478060607914c9c735432deb907f1ce969e587fb230dbb9cf8287a68d9e62e890d2548e41ad6571e1514f00500fda74a0a4fef17f862f18607c970b59dfe85afd03af45300659522b90fef3cb1cbdb94e29786c17267368b4348d17bc00485d5d4f3a6e93ec6797cabca2a11a87b3d70b7bc1"
+        },
+        {
+          "narration": "Let's test your understanding with a quick check! What is the correct amount of residual profit to be distributed after accounting for interest and salaries?",
+          "visual": {
+            "type": "quiz",
+            "question": "What is the final residual profit distributed to Ali and Bilal in the 3:2 ratio?",
+            "options": [
+              "Rs. 150,000",
+              "Rs. 138,000",
+              "Rs. 127,200",
+              "Rs. 10,800"
+            ],
+            "answer": "Rs. 127,200"
+          },
+          "audioStoragePath": "gs://gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-7.mp3",
+          "durationSec": 10.944827586206896,
+          "audioUrl": "https://storage.googleapis.com/gdp-event-tcbkeb-classmate-videos/visual-lessons/0xy1489pSTb1FoXVzIMR9HhHxim2/51c30945-52f9-4732-b254-406c9836dbcf/ddd969de-8c81-47c9-b50f-dc7dfaf63e25/scene-7.mp3?X-Goog-Algorithm=GOOG4-RSA-SHA256&X-Goog-Credential=classmate-runtime%40gdp-event-tcbkeb.iam.gserviceaccount.com%2F20261204%2Fauto%2Fstorage%2Fgoog4_request&X-Goog-Date=20261204T140015Z&X-Goog-Expires=3600&X-Goog-SignedHeaders=host&X-Goog-Signature=53ebd035b1b34619655ff60526cd6e1502489935d85a793495d845cb967b7bccb737ba86a93208210d6e0b90505386b35eb6cc110c0749e136fe87e36fb6c54eca3d1b71232fed359a310347c45919ed81acbd152e83a940cc2b937feb9d94c51d322a6eb90b183050ffc3708ee085fee24a7b5c2b032db9fe799b08937fd17a65372092171b1b33319abaf1f47a9ee8a28e8533e1f77890efc21e4026e4165f823bb7981ff4e2de9f96072455eef16a54f01db7ca12c9863a68fea273afb606ba1c2f8c3183aaefc3e8e66235fe6b3faafd2de9cf02ea2d201cfd5d7eeb3ba60bb034bd85eb403c4c025dd41ff5ea94f9c22a650f8545f1144f4ef4f88676b6"
+        }
+      ]
+    },
+    "readySceneCount": 8,
+    "phase": "COMPLETED",
+    "status": "COMPLETED",
+    "completedAt": "2026-12-04T14:00:14.345Z",
+    "videoUrl": null,
+    "errorMessage": null,
+    "storagePath": null,
+    "durationSec": 78.86896551724138,
+    "updatedAt": "2026-12-04T14:00:14.345Z"
+  }
+}

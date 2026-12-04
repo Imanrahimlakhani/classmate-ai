@@ -6,7 +6,7 @@ const DEFAULT_PROJECT_ID = "gdp-event-tcbkeb";
 const DEFAULT_GEMINI_LOCATION = "global";
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 const DEFAULT_GEMINI_FAST_MODEL = "gemini-3.5-flash";
-const DEFAULT_TEACHER_PERSONA = "Miss Ayesha";
+const DEFAULT_TEACHER_PERSONA = "ClassMate AI";
 
 function envOrDefault(key: string, fallback: string): string {
   const value = process.env[key];

@@ -24,9 +24,10 @@ import type { VisualLessonPlan } from "@/lib/schemas/visualLesson";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { SceneRenderer } from "@/components/visual/SceneRenderer";
+import { stripRetiredPersonaNames } from "@/lib/lesson/sanitizeTeacherText";
 
 function subtitleLines(narration: string, progress: number): string {
-  const sentences = narration
+  const sentences = stripRetiredPersonaNames(narration)
     .split(/(?<=[.!?۔؟])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);

@@ -176,7 +176,7 @@ function LoginForm() {
   return (
     <AuthSplitLayout
       title="Welcome back"
-      subtitle="Log in to pick up where you left off with Miss Ayesha."
+      subtitle="Log in to pick up where you left off."
     >
       <div className="space-y-5">
         <GoogleAuthButton

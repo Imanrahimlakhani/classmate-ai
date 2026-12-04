@@ -190,7 +190,7 @@ export default function SignupPage() {
   return (
     <AuthSplitLayout
       title="Create your account"
-      subtitle={`Start with ${config.credits.registrationBonus} free credits — Miss Ayesha is ready when you are.`}
+      subtitle={`Start with ${config.credits.registrationBonus} free credits — ready when you are.`}
     >
       <div className="space-y-5">
         <GoogleAuthButton

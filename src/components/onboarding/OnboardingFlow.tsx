@@ -9,7 +9,7 @@ import {
   SelectCard,
 } from "@/components/onboarding/OnboardingShell";
 import { SearchCombobox } from "@/components/onboarding/SearchCombobox";
-import { MissAyeshaMark } from "@/components/brand/MissAyeshaMark";
+import { TeacherMark } from "@/components/brand/TeacherMark";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Chip } from "@/components/ui/Chip";
@@ -655,10 +655,10 @@ export function OnboardingFlow({
     return (
       <div className="mx-auto w-full max-w-xl px-4 py-10">
         <div className="rounded-[var(--radius-card)] border border-border bg-surface p-6 sm:p-8 shadow-[var(--shadow-card)] text-center space-y-5">
-          <MissAyeshaMark size={80} className="mx-auto" />
+          <TeacherMark size={80} className="mx-auto" />
           <div>
             <h1 className="font-display text-2xl font-semibold">
-              Meet your teacher
+              Meet ClassMate AI
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-foreground-muted">
               {buildPersonalizedSummary(draft)}

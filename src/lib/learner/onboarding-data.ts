@@ -413,7 +413,7 @@ export function mascotReaction(input: {
     case "comfort":
       return "Comfort settings help me teach you kindly.";
     case "meet":
-      return `Hi ${name}! I'm Miss Ayesha — ready when you are.`;
+      return `Hi ${name}! Ready when you are.`;
     default:
       return "I'm getting to know you…";
   }

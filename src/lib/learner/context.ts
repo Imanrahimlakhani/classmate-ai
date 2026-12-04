@@ -69,7 +69,7 @@ export function buildLearnerContext(
   learning?: LearnerLearning | null,
 ): string {
   if (!profile?.onboardingCompleted) {
-    return "LEARNER PROFILE: not set yet. Infer level from the question. Be warm, patient, and clear like Miss Ayesha. Never say 'wrong'.";
+    return "LEARNER PROFILE: not set yet. Infer level from the question. Be warm, patient, and clear like a warm classroom teacher. Never say 'wrong'.";
   }
 
   const nickname = profile.nickname || profile.name || "friend";

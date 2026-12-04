@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Volume2, VolumeX } from "lucide-react";
-import { MissAyeshaMascot } from "@/components/teacher/MissAyeshaMascot";
+import { TeacherMascot } from "@/components/teacher/TeacherMascot";
 import { Button } from "@/components/ui/Button";
 import {
   funFacts,
@@ -186,13 +186,13 @@ export function TeacherPrepStage({
           )}
         >
           <div className="flex flex-col items-center gap-2">
-            <MissAyeshaMascot
+            <TeacherMascot
               phase={phase}
               size={isCompact ? 72 : isScan ? 96 : 128}
             />
             {!isCompact ? (
               <p className="text-xs font-medium text-foreground-muted">
-                Miss Ayesha
+                ClassMate AI
               </p>
             ) : null}
           </div>

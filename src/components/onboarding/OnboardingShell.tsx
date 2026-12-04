@@ -1,6 +1,6 @@
 "use client";
 
-import { MissAyeshaMark } from "@/components/brand/MissAyeshaMark";
+import { TeacherMark } from "@/components/brand/TeacherMark";
 import { Button } from "@/components/ui/Button";
 import { StepProgress } from "@/components/ui/StepProgress";
 import { cn } from "@/lib/utils";
@@ -50,7 +50,7 @@ export function OnboardingShell({
 
       <div className="grid gap-4 sm:grid-cols-[88px_1fr] sm:items-start">
         <aside className="hidden sm:flex flex-col items-center gap-2 pt-2">
-          <MissAyeshaMark size={72} className="drop-shadow-sm" />
+          <TeacherMark size={72} className="drop-shadow-sm" />
           <p
             key={reaction}
             className="text-center text-xs leading-snug text-foreground-muted transition-opacity"
@@ -66,7 +66,7 @@ export function OnboardingShell({
           )}
         >
           <div className="sm:hidden mb-4 flex items-start gap-3">
-            <MissAyeshaMark size={48} />
+            <TeacherMark size={48} />
             <p className="text-sm text-foreground-muted pt-1">{reaction}</p>
           </div>
 

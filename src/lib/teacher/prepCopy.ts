@@ -145,7 +145,7 @@ export function funFacts(
   }
   return [
     "Tiny steps make big answers.",
-    "Mistakes are practice — Miss Ayesha's got you.",
+    "Mistakes are practice — ClassMate AI's got you.",
     "Like gaming: clear one level, then the next.",
   ];
 }

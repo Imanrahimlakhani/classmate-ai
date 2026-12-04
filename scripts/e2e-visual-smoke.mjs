@@ -122,7 +122,7 @@ async function main() {
     totalMs: Date.now() - genStarted,
   });
   writeFileSync(
-    "D:/Classroom AI/scripts/e2e-visual-last.json",
+    "./scripts/e2e-visual-last.json",
     JSON.stringify({ question, lessonId, generationId, generation: g }, null, 2),
   );
   if (g.status !== "COMPLETED" && g.status !== "VOICING") {

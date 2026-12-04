@@ -666,7 +666,7 @@ export function QuestionComposer({
                     ),
                   )
             }
-            progressLabel={agentStatus || "Miss Ayesha is preparing…"}
+            progressLabel={agentStatus || "Preparing your lesson…"}
             language={language === "ur" ? "ur" : "en"}
             subject="General"
             questionPreview={question.slice(0, 80)}

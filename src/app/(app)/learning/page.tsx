@@ -510,7 +510,7 @@ function EmptyLearning() {
         Your learning journey starts here
       </h2>
       <p className="mt-2 text-sm text-foreground-muted max-w-md mx-auto">
-        Ask your first question and Miss Ayesha will keep every lesson ready for
+        Ask your first question and every lesson will stay ready for
         review.
       </p>
       <Link href="/app" className="inline-block mt-5">

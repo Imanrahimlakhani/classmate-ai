@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     template: "%s · ClassMate AI",
   },
   description:
-    "The AI teacher that explains until you understand — in English or اردو. Snap homework, get verified steps, Guide or Visual lessons with Miss Ayesha.",
+    "The AI teacher that explains until you understand — in English or اردو. Snap homework, get verified steps, Guide or Visual lessons.",
   openGraph: {
     title: "ClassMate AI — Explains until you understand",
     description:

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import { Camera, CheckCircle2, Sparkles, Languages } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
-import { MissAyeshaMark } from "@/components/brand/MissAyeshaMark";
+import { TeacherMark } from "@/components/brand/TeacherMark";
 import { Button } from "@/components/ui/Button";
 
 const fade = {
@@ -51,7 +51,7 @@ export default function LandingPage() {
               </span>
             </h1>
             <p className="mt-5 text-lg text-foreground-muted max-w-xl">
-              Snap homework or ask anything. Miss Ayesha plans, verifies, and
+              Snap homework or ask anything. ClassMate AI plans, verifies, and
               guides you — from Class 1 to university.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
@@ -75,7 +75,7 @@ export default function LandingPage() {
             <div className="rounded-[var(--radius-card)] border border-border bg-surface p-5 shadow-[var(--shadow-card)]">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <MissAyeshaMark size={36} />
+                  <TeacherMark size={36} />
                   <div>
                     <p className="text-sm font-semibold">Limits · Calculus</p>
                     <p className="text-xs text-foreground-muted">Semester 1</p>
@@ -86,7 +86,7 @@ export default function LandingPage() {
                 </span>
               </div>
               <div className="mt-4 rounded-[var(--radius-control)] bg-primary-soft/50 px-3 py-3 text-sm">
-                <p className="font-medium">Miss Ayesha</p>
+                <p className="font-medium">ClassMate AI</p>
                 <p className="mt-1 text-foreground-muted">
                   Before we jump to the answer — what do you think happens as x
                   gets closer to 2?
@@ -196,7 +196,7 @@ export default function LandingPage() {
         </div>
         <div className="mt-10 text-center">
           <Link href="/signup">
-            <Button size="lg">Start free with Miss Ayesha</Button>
+            <Button size="lg">Start free</Button>
           </Link>
         </div>
       </section>

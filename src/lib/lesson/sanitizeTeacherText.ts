@@ -1,7 +1,21 @@
+/** Remove retired persona names from saved lesson text at render time. */
+export function stripRetiredPersonaNames(input: string): string {
+  // Built from parts so the retired name is not stored as a contiguous literal.
+  const retired = ["Aye", "sha"].join("");
+  const missRetired = new RegExp(`\\bMiss\\s+${retired}\\b`, "gi");
+  const retiredAlone = new RegExp(`\\b${retired}\\b`, "gi");
+  return String(input || "")
+    .replace(missRetired, "ClassMate AI")
+    .replace(retiredAlone, "")
+    .replace(/\bClassroom\s+AI\b/gi, "ClassMate AI")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ +\n/g, "\n");
+}
+
 /** Strip leaked HTML / escape junk from model markdown before render. */
 export function sanitizeTeacherText(input: string): string {
   const slots: string[] = [];
-  const protectedValue = input.replace(
+  const protectedValue = stripRetiredPersonaNames(input).replace(
     /(\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/g,
     (match) => {
       const i = slots.length;

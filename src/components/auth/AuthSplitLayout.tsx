@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Languages, Sparkles } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
-import { MissAyeshaMark } from "@/components/brand/MissAyeshaMark";
+import { TeacherMark } from "@/components/brand/TeacherMark";
 import { cn } from "@/lib/utils";
 
 const LINES = [
@@ -36,10 +36,10 @@ export function AuthSplitLayout({
         <Logo size="lg" showTagline />
         <div className="space-y-8">
           <div className="flex items-start gap-4">
-            <MissAyeshaMark size={64} />
+            <TeacherMark size={64} />
             <div>
               <p className="text-sm font-medium uppercase tracking-wide text-primary">
-                Miss Ayesha
+                ClassMate AI
               </p>
               <p
                 key={lineIndex}

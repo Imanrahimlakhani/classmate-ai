@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { MissAyeshaMark } from "@/components/brand/MissAyeshaMark";
+import { TeacherMark } from "@/components/brand/TeacherMark";
 
 export interface LogoProps {
   className?: string;
@@ -36,7 +36,7 @@ export function Logo({
   const mark = markSizes[size];
   const content = markOnly ? (
     <span className={cn("inline-flex items-center", className)}>
-      <MissAyeshaMark size={mark} />
+      <TeacherMark size={mark} />
     </span>
   ) : (
     <span
@@ -45,7 +45,7 @@ export function Logo({
         className,
       )}
     >
-      {!hideMascot ? <MissAyeshaMark size={mark} /> : null}
+      {!hideMascot ? <TeacherMark size={mark} /> : null}
       <span className="flex flex-col leading-tight">
         <span
           className={cn(

@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { MissAyeshaMark } from "@/components/brand/MissAyeshaMark";
+import { TeacherMark } from "@/components/brand/TeacherMark";
 import { Button } from "@/components/ui/Button";
 
 export function EmptyState({
@@ -25,7 +25,7 @@ export function EmptyState({
       )}
     >
       <div className="mb-4">
-        {illustration ?? <MissAyeshaMark size={56} />}
+        {illustration ?? <TeacherMark size={56} />}
       </div>
       <h3 className="font-display text-lg font-semibold">{title}</h3>
       {description ? (
