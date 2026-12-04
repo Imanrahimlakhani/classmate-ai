@@ -6,11 +6,14 @@ import { runTeachingAgent } from "@/lib/gemini/agent";
 import { rateLimit } from "@/lib/rate-limit";
 import {
   VIDEO_CREDIT_COST,
-  chargeVideoCredits,
   getUserCredits,
   getUserProfile,
 } from "@/lib/credits/credits";
 import type { PreferredLanguage } from "@/lib/types";
+
+/** Long teaching agent runs — keep the route alive for production hosts. */
+export const maxDuration = 180;
+export const dynamic = "force-dynamic";
 
 function stripUndefined<T>(value: T): T {
   if (Array.isArray(value)) {
@@ -67,7 +70,7 @@ export async function POST(
       if (credits < VIDEO_CREDIT_COST) {
         return NextResponse.json(
           {
-            error: `You need ${VIDEO_CREDIT_COST} credits for a video follow-up. You have ${credits}.`,
+            error: `You need ${VIDEO_CREDIT_COST} credits for a visual follow-up. You have ${credits}.`,
             required: VIDEO_CREDIT_COST,
             credits,
           },
@@ -109,34 +112,10 @@ ${body.question.trim()}`;
     });
     await getAdminDb().collection("lessons").doc(lessonId).set(document);
 
-    let generationId: string | undefined;
-    if (explanationMode === "video") {
-      generationId = randomUUID();
-      const clientRequestId = randomUUID();
-      await chargeVideoCredits({
-        uid: token.uid,
-        generationId,
-        lessonId,
-        clientRequestId,
-      });
-
-      const origin = new URL(request.url).origin;
-      const workerSecret = process.env.VIDEO_WORKER_SECRET || "dev-secret";
-      void fetch(`${origin}/api/videos/${generationId}/process`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-worker-secret": workerSecret,
-        },
-        body: JSON.stringify({}),
-      }).catch((err) =>
-        console.error("Failed to enqueue follow-up video process", err),
-      );
-    }
-
+    // Visual generation is started by the client after navigation (same as
+    // composer Visual mode). Charging/enqueue here made long requests fragile.
     return NextResponse.json({
       lesson: document,
-      generationId,
       explanationMode,
     });
   } catch (error) {

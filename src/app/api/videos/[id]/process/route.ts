@@ -4,6 +4,10 @@ import { refundVideoCredits } from "@/lib/credits/credits";
 import { buildVisualLesson } from "@/lib/visual/buildVisualLesson";
 import { normalizeLessonContent } from "@/lib/schemas/lesson";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
 async function setStatus(
   generationId: string,
   status: string,

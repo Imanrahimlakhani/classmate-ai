@@ -61,10 +61,20 @@ export async function apiFetch<T = unknown>(
     });
   }
 
-  const res = await fetch(path, {
-    ...init,
-    headers,
-  });
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...init,
+      headers,
+    });
+  } catch (err) {
+    const raw = err instanceof Error ? err.message : "Network error";
+    const friendly =
+      /failed to fetch|networkerror|load failed|aborted/i.test(raw)
+        ? "Connection dropped while the teacher was working (often a long request or server restart). Please try again."
+        : raw;
+    throw new ApiError(friendly, 0);
+  }
 
   const text = await res.text();
   let data: unknown = null;

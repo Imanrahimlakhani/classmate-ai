@@ -158,14 +158,31 @@ export function LessonView({
     setFollowLoading(true);
     setError(null);
     try {
+      const wantVisual = VIDEO_ENABLED && followMode === "video";
       const res = await submitFollowUp(
         lessonId,
         q,
         preferredLanguage,
-        followMode,
+        wantVisual ? "video" : "written",
       );
       setFollowUp("");
       await refreshProfile();
+
+      if (wantVisual) {
+        // Same path as composer: start visual after the written follow-up exists.
+        const visual = await requestVideoGeneration({
+          lessonId: res.lessonId,
+          clientRequestId: uuidv4(),
+        });
+        await refreshProfile();
+        router.push(
+          `/lesson/${res.lessonId}?visual=1${
+            visual.generationId ? `&gid=${visual.generationId}` : ""
+          }`,
+        );
+        return;
+      }
+
       router.push(`/lesson/${res.lessonId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Follow-up failed.");
