@@ -51,7 +51,30 @@ export function sanitizeTeacherText(input: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-  return cleaned.replace(/\u0000MATH(\d+)\u0000/g, (_, index: string) => {
+  let restored = cleaned.replace(/\u0000MATH(\d+)\u0000/g, (_, index: string) => {
     return slots[Number(index)] ?? "";
   });
+
+  // If the model leaked raw TeX without $…$, wrap equation-like lines for KaTeX
+  if (
+    /\\(?:text|frac|rightarrow|to|mathrm|mathbf)/.test(restored) &&
+    !/\$/.test(restored)
+  ) {
+    restored = restored.replace(
+      /((?:\$\$)?(?:\\(?:text|frac|rightarrow|to|mathrm|mathbf)\{?|[A-Za-z0-9_^{}\\+\-=\s])+)/g,
+      (chunk) => {
+        const t = chunk.trim();
+        if (!t || t.startsWith("$")) return chunk;
+        if (!/\\(?:text|frac|rightarrow|to)/.test(t)) return chunk;
+        return `$${t}$`;
+      },
+    );
+  }
+
+  // Last resort: never leave a raw \rightarrow glyph string on screen
+  restored = restored
+    .replace(/(?<!\$[^$]*)\\rightarrow(?![^$]*\$)/g, "→")
+    .replace(/(?<!\$[^$]*)\\to\b(?![^$]*\$)/g, "→");
+
+  return restored;
 }

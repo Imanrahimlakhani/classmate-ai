@@ -691,6 +691,34 @@ function normalizeScene(raw: unknown): VisualScene | null {
   };
 }
 
+export function softNormalizeVisualPlan(
+  raw: unknown,
+): VisualLessonPlan | null {
+  try {
+    const obj =
+      raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const scenes = Array.isArray(obj.scenes)
+      ? obj.scenes
+      : Array.isArray(obj.slides)
+        ? obj.slides
+        : [];
+    const normalized = scenes
+      .map((scene) => normalizeScene(scene))
+      .filter((s): s is VisualScene => Boolean(s));
+    if (!normalized.length) return null;
+    const cleaned = {
+      title: String(obj.title || "Visual lesson"),
+      language: (obj.language === "ur" ? "ur" : "en") as "en" | "ur",
+      answerChecked: obj.answerChecked !== false,
+      subjectHint: obj.subjectHint ? String(obj.subjectHint) : undefined,
+      scenes: normalized.slice(0, 18),
+    };
+    return cleaned as VisualLessonPlan;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeVisualPlan(raw: unknown): VisualLessonPlan {
   const obj =
     raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};

@@ -15,104 +15,179 @@ export function BalanceScaleScene({
   playing?: boolean;
   beatIndex?: number;
 }) {
-  const tiltArr = visual.tilt?.length ? visual.tilt : [0];
-  const tiltIdx =
+  const n = Math.max(visual.left.length, visual.right.length, 1);
+  const stepIdx =
     beatIndex !== undefined
-      ? Math.min(tiltArr.length - 1, Math.max(0, beatIndex))
-      : Math.min(
-          tiltArr.length - 1,
-          Math.floor(Math.max(progress, 0) * tiltArr.length),
-        );
-  const tilt = tiltArr[tiltIdx] ?? 0;
-  const rotate = tilt * 12;
+      ? Math.min(n - 1, Math.max(0, beatIndex))
+      : Math.min(n - 1, Math.floor(Math.max(progress, 0) * n));
 
-  // Expressions always start visible (t=0); reveal more over time.
-  const leftShow = Math.max(
-    1,
-    Math.min(
-      visual.left.length,
-      Math.ceil(Math.max(progress, 0.001) * visual.left.length),
-    ),
-  );
-  const rightShow = Math.max(
-    1,
-    Math.min(
-      visual.right.length,
-      Math.ceil(Math.max(progress, 0.001) * visual.right.length),
-    ),
-  );
+  const leftExpr = visual.left[Math.min(stepIdx, visual.left.length - 1)] || "";
+  const rightExpr =
+    visual.right[Math.min(stepIdx, visual.right.length - 1)] || "";
 
-  const leftExpr = visual.left.slice(0, leftShow).join(" + ");
-  const rightExpr = visual.right.slice(0, rightShow).join(" + ");
-  const leveled = Math.abs(tilt) < 0.08;
+  const tiltArr = visual.tilt?.length ? visual.tilt : [0];
+  // Map progress within the current step to a quick tilt → re-level
+  const localT =
+    beatIndex !== undefined
+      ? 0.5
+      : n <= 1
+        ? progress
+        : (progress * n) % 1;
+  const baseTilt = tiltArr[Math.min(stepIdx, tiltArr.length - 1)] ?? 0;
+  // Every algebra step is balanced: brief tip then settle to 0
+  const animTilt =
+    Math.abs(baseTilt) < 0.05
+      ? localT < 0.22
+        ? (stepIdx % 2 === 0 ? 0.4 : -0.4) * (1 - localT / 0.22)
+        : 0
+      : baseTilt * (localT < 0.5 ? 1 : Math.max(0, 1 - (localT - 0.5) * 2));
+
+  const rotate = animTilt * 10;
+  const leveled = Math.abs(animTilt) < 0.08;
+  const isCheck =
+    /^-?\d+(\.\d+)?$/.test(leftExpr.trim()) &&
+    leftExpr.trim() === rightExpr.trim();
 
   return (
-    <SceneFrame className="relative !px-[4%] !py-[4%]">
-      <div className="relative flex h-full w-full max-w-4xl flex-col items-center justify-center">
-        <div className="relative w-full" style={{ aspectRatio: "16 / 10" }}>
-          {/* Beam + fulcrum */}
-          <motion.div
-            className="absolute left-1/2 top-[38%] h-1.5 w-[78%] -translate-x-1/2 origin-center rounded-full bg-slate-600"
-            animate={{ rotate }}
-            transition={{ type: "spring", stiffness: 100, damping: 14 }}
-          />
-          <div className="absolute left-1/2 top-[38%] h-[28%] w-3 -translate-x-1/2 rounded-b-md bg-slate-400" />
-          <div
-            className="absolute left-1/2 top-[32%] h-0 w-0 -translate-x-1/2 border-x-[14px] border-b-[22px] border-x-transparent border-b-slate-500"
-            aria-hidden
-          />
+    <SceneFrame className="relative !px-[2%] !py-[2%]">
+      <div className="relative flex h-full w-full flex-col items-center justify-center">
+        <svg
+          viewBox="0 0 640 360"
+          className="h-full w-full max-h-full"
+          role="img"
+          aria-label="Balance scale with both sides of the equation"
+        >
+          {/* Base */}
+          <rect x="292" y="300" width="56" height="16" rx="4" fill="#94a3b8" />
+          <polygon points="320,168 340,300 300,300" fill="#64748b" />
 
-          {/* Left pan */}
-          <motion.div
-            className="absolute left-[8%] top-[42%] flex w-[34%] flex-col items-center"
-            animate={{ y: tilt < 0 ? 18 : tilt > 0 ? -10 : 0 }}
-            transition={{ type: "spring", stiffness: 100, damping: 14 }}
-          >
-            <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-sky-600">
-              LHS
-            </div>
-            <div className="flex min-h-[4.5rem] w-full flex-col items-center justify-center rounded-2xl border-2 border-sky-300 bg-sky-50 px-2 py-2 shadow-md sm:min-h-[5.5rem]">
-              <KatexLine
-                latex={leftExpr || visual.left[0] || ""}
-                display={false}
-                className="!text-[clamp(1.1rem,2.4vw,1.75rem)] text-[#0284c7]"
-              />
-            </div>
-            <svg viewBox="0 0 120 28" className="mt-1 w-full text-slate-300" aria-hidden>
-              <ellipse cx="60" cy="10" rx="55" ry="8" fill="currentColor" />
-              <path d="M10 10 Q60 28 110 10" fill="none" stroke="#94a3b8" strokeWidth="3" />
-            </svg>
-          </motion.div>
+          {/* Fulcrum tip */}
+          <polygon points="320,150 338,172 302,172" fill="#475569" />
 
-          {/* Right pan */}
-          <motion.div
-            className="absolute right-[8%] top-[42%] flex w-[34%] flex-col items-center"
-            animate={{ y: tilt > 0 ? 18 : tilt < 0 ? -10 : 0 }}
-            transition={{ type: "spring", stiffness: 100, damping: 14 }}
+          {/* Beam group (rotates around fulcrum) */}
+          <g
+            style={{
+              transformOrigin: "320px 160px",
+              transform: `rotate(${rotate}deg)`,
+              transition: "transform 280ms cubic-bezier(0.34, 1.2, 0.64, 1)",
+            }}
           >
-            <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-rose-500">
-              RHS
-            </div>
-            <div className="flex min-h-[4.5rem] w-full flex-col items-center justify-center rounded-2xl border-2 border-rose-300 bg-rose-50 px-2 py-2 shadow-md sm:min-h-[5.5rem]">
-              <KatexLine
-                latex={rightExpr || visual.right[0] || ""}
-                display={false}
-                className="!text-[clamp(1.1rem,2.4vw,1.75rem)] text-[#f43f5e]"
+            <rect
+              x="70"
+              y="154"
+              width="500"
+              height="12"
+              rx="6"
+              fill="#334155"
+            />
+            {/* Left hanger */}
+            <line
+              x1="120"
+              y1="160"
+              x2="120"
+              y2="198"
+              stroke="#64748b"
+              strokeWidth="3"
+            />
+            {/* Right hanger */}
+            <line
+              x1="520"
+              y1="160"
+              x2="520"
+              y2="198"
+              stroke="#64748b"
+              strokeWidth="3"
+            />
+
+            {/* Left pan */}
+            <g>
+              <path
+                d="M40 198 Q120 248 200 198"
+                fill="#e0f2fe"
+                stroke="#0284c7"
+                strokeWidth="3"
               />
-            </div>
-            <svg viewBox="0 0 120 28" className="mt-1 w-full text-slate-300" aria-hidden>
-              <ellipse cx="60" cy="10" rx="55" ry="8" fill="currentColor" />
-              <path d="M10 10 Q60 28 110 10" fill="none" stroke="#94a3b8" strokeWidth="3" />
-            </svg>
-          </motion.div>
-        </div>
+              <ellipse
+                cx="120"
+                cy="198"
+                rx="80"
+                ry="10"
+                fill="#bae6fd"
+                stroke="#0284c7"
+                strokeWidth="2"
+              />
+              <text
+                x="120"
+                y="188"
+                textAnchor="middle"
+                fill="#0369a1"
+                fontSize="11"
+                fontWeight="700"
+              >
+                LHS
+              </text>
+              {/* ForeignObject for KaTeX */}
+              <foreignObject x="40" y="200" width="160" height="70">
+                <div className="flex h-full w-full items-center justify-center px-1">
+                  <KatexLine
+                    latex={leftExpr}
+                    display={false}
+                    className="!text-[clamp(0.95rem,2.2vw,1.55rem)] !leading-tight text-[#0284c7]"
+                  />
+                </div>
+              </foreignObject>
+            </g>
+
+            {/* Right pan */}
+            <g>
+              <path
+                d="M440 198 Q520 248 600 198"
+                fill="#ffe4e6"
+                stroke="#f43f5e"
+                strokeWidth="3"
+              />
+              <ellipse
+                cx="520"
+                cy="198"
+                rx="80"
+                ry="10"
+                fill="#fecdd3"
+                stroke="#f43f5e"
+                strokeWidth="2"
+              />
+              <text
+                x="520"
+                y="188"
+                textAnchor="middle"
+                fill="#e11d48"
+                fontSize="11"
+                fontWeight="700"
+              >
+                RHS
+              </text>
+              <foreignObject x="440" y="200" width="160" height="70">
+                <div className="flex h-full w-full items-center justify-center px-1">
+                  <KatexLine
+                    latex={rightExpr}
+                    display={false}
+                    className="!text-[clamp(0.95rem,2.2vw,1.55rem)] !leading-tight text-[#f43f5e]"
+                  />
+                </div>
+              </foreignObject>
+            </g>
+          </g>
+        </svg>
 
         <p
-          className={`mt-1 text-center text-sm font-semibold sm:text-base ${
+          className={`pointer-events-none absolute bottom-2 left-0 right-0 text-center text-sm font-semibold sm:text-base ${
             leveled ? "text-emerald-600" : "text-amber-600"
           }`}
         >
-          {leveled ? "Balanced ✓" : "Unbalanced — keep both sides equal"}
+          {isCheck && leveled
+            ? `${leftExpr} = ${rightExpr} ✓`
+            : leveled
+              ? "Balanced ✓"
+              : "Unbalanced — keep both sides equal"}
         </p>
       </div>
     </SceneFrame>

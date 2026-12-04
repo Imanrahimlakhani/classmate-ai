@@ -28,7 +28,7 @@ type CheckFeedback = {
   nextCheck: PublicCheck | null;
 };
 
-const CHECK_CLIENT_TIMEOUT_MS = 40_000;
+const CHECK_CLIENT_TIMEOUT_MS = 15_000;
 
 async function withClientTimeout<T>(
   promise: Promise<T>,

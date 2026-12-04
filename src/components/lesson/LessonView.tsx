@@ -125,6 +125,12 @@ export function LessonView({
         const res = await requestVideoGeneration({ lessonId, clientRequestId });
         if (res.generationId) {
           setGenerationId(res.generationId);
+          if (typeof window !== "undefined") {
+            const url = new URL(window.location.href);
+            url.searchParams.set("visual", "1");
+            url.searchParams.set("gid", res.generationId);
+            window.history.replaceState({}, "", url.toString());
+          }
         }
         await refreshProfile();
         requestAnimationFrame(() => {
@@ -686,12 +692,17 @@ export function LessonView({
             <CardHeader>
               <CardTitle>Key ideas</CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="overflow-hidden">
               <ul className="space-y-2 text-sm text-foreground-muted">
                 {content.keyIdeas.slice(0, 5).map((idea) => (
-                  <li key={idea} className="flex gap-1 [&_p]:my-0">
+                  <li
+                    key={idea}
+                    className="flex gap-1 overflow-hidden [&_.katex]:max-w-full [&_.katex-display]:overflow-x-auto [&_p]:my-0"
+                  >
                     <span aria-hidden>•</span>
-                    <TeacherMarkdown content={idea} />
+                    <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                      <TeacherMarkdown content={idea} />
+                    </div>
                   </li>
                 ))}
               </ul>

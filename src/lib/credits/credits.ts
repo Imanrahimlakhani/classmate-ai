@@ -315,6 +315,67 @@ type ChargeInput = {
   clientRequestId: string;
 };
 
+/**
+ * Create a visual job without charging. Charge only when status becomes Ready/COMPLETED.
+ */
+export async function enqueueVisualGeneration(input: ChargeInput): Promise<{
+  credits: number;
+}> {
+  const userDoc = userRef(input.uid);
+  const genRef = adminDb.collection("videoGenerations").doc(input.generationId);
+  const idempotencyRef = adminDb
+    .collection("videoRequestIds")
+    .doc(`${input.uid}_${input.clientRequestId}`);
+
+  const credits = await adminDb.runTransaction(async (txn) => {
+    const [userSnap, idemSnap, genSnap] = await Promise.all([
+      txn.get(userDoc),
+      txn.get(idempotencyRef),
+      txn.get(genRef),
+    ]);
+
+    if (!userSnap.exists) {
+      throw new Error("User profile not found.");
+    }
+    if (idemSnap.exists) {
+      const existing = idemSnap.data() as { generationId: string };
+      throw new Error(`DUPLICATE_REQUEST:${existing.generationId}`);
+    }
+    if (genSnap.exists) {
+      throw new Error("Generation record already exists.");
+    }
+
+    const currentCredits = Number(userSnap.data()?.credits ?? 0);
+    if (currentCredits < VIDEO_CREDIT_COST) {
+      throw new Error("INSUFFICIENT_CREDITS");
+    }
+
+    const now = new Date().toISOString();
+    txn.set(genRef, {
+      generationId: input.generationId,
+      userId: input.uid,
+      lessonId: input.lessonId,
+      clientRequestId: input.clientRequestId,
+      status: "QUEUED",
+      kind: "visual_lesson",
+      creditsCharged: 0,
+      chargePending: true,
+      refundStatus: "NONE",
+      progressPct: 1,
+      progressLabel: "Queued",
+      createdAt: now,
+      updatedAt: now,
+    });
+    txn.set(idempotencyRef, {
+      generationId: input.generationId,
+      createdAt: now,
+    });
+    return currentCredits;
+  });
+
+  return { credits };
+}
+
 export async function chargeVideoCredits(
   input: ChargeInput,
 ): Promise<{ credits: number }>;

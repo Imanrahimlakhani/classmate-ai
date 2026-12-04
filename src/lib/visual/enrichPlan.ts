@@ -1,6 +1,11 @@
 import type { LessonContent } from "@/lib/schemas/lesson";
 import type { VisualLessonPlan, VisualScene } from "@/lib/schemas/visualLesson";
 import { sanitizeDisplayLabel } from "@/lib/visual/iconLabels";
+import {
+  filterBannedSubjectScenes,
+  subjectBucket,
+} from "@/lib/visual/subjectRules";
+import { buildFallbackVisualPlan } from "@/lib/visual/fallbackPlan";
 
 function blob(lesson: LessonContent) {
   return `${lesson.subject} ${lesson.topic} ${lesson.extractedQuestion || ""} ${lesson.finalAnswer || ""}`.toLowerCase();
@@ -37,15 +42,15 @@ const PARTNERSHIP_CALC_ROWS = [
 function partnershipCalcScene(language: "en" | "ur"): VisualScene {
   return {
     title: "Profit calculation",
-    onScreen: "Divisible profit",
+    onScreen: "Profit ratio 3:2",
     narration:
       language === "ur"
         ? "اب ہر قدم کی حساب کتاب دیکھتے ہیں۔"
-        : "Watch every number build: income, adjustments, interest, salary, residual, and final shares.",
-    beats: PARTNERSHIP_CALC_ROWS.map((_, i) => ({ atSec: i * 0.6 })),
+        : "Watch every number build: income, adjustments, interest, salary, residual, and final shares. Profit ratio 3:2.",
+    beats: PARTNERSHIP_CALC_ROWS.map((_, i) => ({ atSec: i * 0.55 })),
     visual: {
       type: "calcTable",
-      heading: "Appropriation of profit",
+      heading: "Profit ratio 3:2",
       rows: PARTNERSHIP_CALC_ROWS,
     },
   };
@@ -58,11 +63,11 @@ function partnershipSummaryScene(language: "en" | "ur"): VisualScene {
     narration:
       language === "ur"
         ? "علی اور بلال کے حتمی حصے ساتھ دیکھیں۔"
-        : "Ali ends with 74,000 and Bilal with 70,000 — interest, salary, and profit share combined.",
+        : "Ali ends with 74,000 and Bilal with 70,000 — interest, salary, and profit share combined. Profit ratio 3:2.",
     beats: [{ atSec: 0 }, { atSec: 1.2 }],
     visual: {
       type: "splitBar",
-      ratio: "74 : 70",
+      ratio: "3:2",
       parts: [
         { label: "Ali 74,000", value: "74000", color: "#0284c7" },
         { label: "Bilal 70,000", value: "70000", color: "#f43f5e" },
@@ -115,21 +120,76 @@ function photosynthesisFlow(language: "en" | "ur"): VisualScene {
   };
 }
 
-function mathCheckScene(lesson: LessonContent): VisualScene {
-  return {
-    title: "Check",
-    onScreen: "Verify",
-    narration:
-      lesson.language === "ur"
-        ? "جواب چیک کریں۔"
-        : "Plug the answer back into both sides — they should match.",
-    beats: [{ atSec: 0 }],
-    visual: {
-      type: "keyIdea",
-      text: lesson.finalAnswer.slice(0, 120) || "Check both sides.",
-      emoji: "✅",
+/** Canonical 2x − 5 = −x − 2 walk-through for the demo. */
+function linearBalanceScenes(language: "en" | "ur"): VisualScene[] {
+  const steps: Array<{ left: string; right: string; say: string }> = [
+    {
+      left: "2x - 5",
+      right: "-x - 2",
+      say: "Start balanced: two-x minus five equals negative x minus two.",
     },
-  };
+    {
+      left: "2x",
+      right: "-x + 3",
+      say: "Add five to both pans — still balanced.",
+    },
+    {
+      left: "3x",
+      right: "3",
+      say: "Add x to both pans — three-x equals three.",
+    },
+    {
+      left: "x",
+      right: "1",
+      say: "Divide both pans by three — x equals one.",
+    },
+  ];
+
+  return [
+    {
+      title: "Balance both sides",
+      onScreen: "Keep both sides equal",
+      narration:
+        language === "ur"
+          ? "مساوات کو ترازو کی طرح رکھیں — دونوں طرف برابر۔"
+          : steps.map((s) => s.say).join(" "),
+      beats: steps.map((_, i) => ({ atSec: i * 1.4 })),
+      visual: {
+        type: "balanceScale",
+        left: steps.map((s) => s.left),
+        right: steps.map((s) => s.right),
+        // Brief tilt then re-level for each operation; final beat balanced
+        tilt: [0, 0.35, 0, 0.35, 0, 0.35, 0, 0],
+      },
+    },
+    {
+      title: "Check",
+      onScreen: "-3 = -3",
+      narration:
+        language === "ur"
+          ? "چیک: دونوں طرف منفی تین برابر ہیں۔"
+          : "Check: plug x equals one — both sides are negative three. Balanced.",
+      beats: [{ atSec: 0 }, { atSec: 1.2 }],
+      visual: {
+        type: "balanceScale",
+        left: ["-3"],
+        right: ["-3"],
+        tilt: [0],
+      },
+    },
+    {
+      title: "Answer",
+      onScreen: "x = 1",
+      narration:
+        language === "ur" ? "جواب: x برابر ایک۔" : "The solution is x equals one.",
+      beats: [{ atSec: 0 }],
+      visual: {
+        type: "keyIdea",
+        text: "x = 1",
+        emoji: "✅",
+      },
+    },
+  ];
 }
 
 function scrubScene(scene: VisualScene): VisualScene {
@@ -161,10 +221,19 @@ function scrubScene(scene: VisualScene): VisualScene {
       text: sanitizeDisplayLabel(visual.text) || visual.text,
     };
   }
+  if (visual.type === "calcTable") {
+    visual = {
+      ...visual,
+      heading:
+        sanitizeDisplayLabel(visual.heading || "") ||
+        visual.heading ||
+        "Profit ratio 3:2",
+    };
+  }
   return {
     ...scene,
-    title: title || scene.title,
-    onScreen: onScreen || scene.onScreen,
+    title: title || "Step",
+    onScreen: onScreen || title || "Step",
     beats: scene.beats?.length ? scene.beats : [{ atSec: 0 }],
     visual,
   };
@@ -177,14 +246,11 @@ export function enrichVisualPlan(
 ): VisualLessonPlan {
   let scenes = plan.scenes.map(scrubScene);
   const lang = plan.language === "ur" ? "ur" : "en";
-  const quizIdx = scenes.findIndex((s) => s.visual.type === "quiz");
+  const quizIdx = () => scenes.findIndex((s) => s.visual.type === "quiz");
   const insertBeforeQuiz = (extra: VisualScene[]) => {
-    if (quizIdx >= 0) {
-      scenes = [
-        ...scenes.slice(0, quizIdx),
-        ...extra,
-        ...scenes.slice(quizIdx),
-      ];
+    const qi = quizIdx();
+    if (qi >= 0) {
+      scenes = [...scenes.slice(0, qi), ...extra, ...scenes.slice(qi)];
     } else {
       scenes = [...scenes, ...extra];
     }
@@ -194,83 +260,80 @@ export function enrichVisualPlan(
     const hasFullCalc = scenes.some(
       (s) =>
         s.visual.type === "calcTable" &&
-        s.visual.rows.some((r) => /150.?000|74.?000|residual/i.test(`${r.label} ${r.amount}`)),
+        s.visual.rows.some((r) =>
+          /150.?000|74.?000|residual/i.test(`${r.label} ${r.amount}`),
+        ),
     );
     const hasSummary = scenes.some(
       (s) =>
         s.visual.type === "splitBar" &&
         s.visual.parts.some((p) => /ali|74/i.test(p.label)),
     );
+    // One shared calc table — later calcTables reuse the same rows (highlight via beats)
+    scenes = scenes.map((s) => {
+      if (s.visual.type !== "calcTable") return s;
+      return {
+        ...s,
+        onScreen: s.onScreen || "Profit ratio 3:2",
+        visual: {
+          type: "calcTable",
+          heading: "Profit ratio 3:2",
+          rows: PARTNERSHIP_CALC_ROWS,
+        },
+        beats: PARTNERSHIP_CALC_ROWS.map((_, i) => ({ atSec: i * 0.55 })),
+      };
+    });
     const extras: VisualScene[] = [];
     if (!hasFullCalc) extras.push(partnershipCalcScene(lang));
-    else {
-      // Upgrade existing calc table rows if thin
-      scenes = scenes.map((s) => {
-        if (s.visual.type !== "calcTable") return s;
-        if (s.visual.rows.length >= 9) return s;
-        return {
-          ...s,
-          visual: { ...s.visual, rows: PARTNERSHIP_CALC_ROWS },
-          beats: PARTNERSHIP_CALC_ROWS.map((_, i) => ({ atSec: i * 0.6 })),
-        };
-      });
-    }
     if (!hasSummary) extras.push(partnershipSummaryScene(lang));
     if (extras.length) insertBeforeQuiz(extras);
   }
 
   if (isPhotosynthesis(lesson)) {
-    const hasFlow = scenes.some(
-      (s) => s.visual.type === "processFlow" || s.visual.type === "diagram",
-    );
-    if (!hasFlow) insertBeforeQuiz([photosynthesisFlow(lang)]);
-    // Drop accounting-flavoured key ideas on science topics
     scenes = scenes.filter((s) => {
       const t = `${s.title} ${s.onScreen} ${s.narration}`.toLowerCase();
       if (s.visual.type === "journalEntry" || s.visual.type === "calcTable") {
         return false;
       }
-      if (/ledger|department|journal entry|debit|credit/.test(t)) return false;
+      if (/ledger|department|journal entry|debit|credit|balance sheet|audit/.test(t)) {
+        return false;
+      }
       return true;
     });
-    if (!scenes.some((s) => s.visual.type === "processFlow")) {
-      insertBeforeQuiz([photosynthesisFlow(lang)]);
-    }
+    const hasFlow = scenes.some(
+      (s) => s.visual.type === "processFlow" || s.visual.type === "diagram",
+    );
+    if (!hasFlow) insertBeforeQuiz([photosynthesisFlow(lang)]);
   }
 
   if (isLinearMath(lesson)) {
-    const hasScale = scenes.some((s) => s.visual.type === "balanceScale");
-    const hasCheck = scenes.some(
+    scenes = scenes.filter((s) => {
+      const t = `${s.title} ${s.onScreen} ${s.narration}`.toLowerCase();
+      if (
+        /balance\s*sheet|ledger|journal|debit|credit|audit|capital|reconcil/.test(
+          t,
+        )
+      ) {
+        return false;
+      }
+      if (s.visual.type === "journalEntry" || s.visual.type === "calcTable") {
+        return false;
+      }
+      return true;
+    });
+
+    // Replace any planner scales with the canonical balanced walk-through
+    scenes = scenes.filter((s) => s.visual.type !== "balanceScale");
+    scenes = scenes.filter(
       (s) =>
-        (s.visual.type === "keyIdea" || s.visual.type === "key_point") &&
-        /check|verify|plug/i.test(`${s.title} ${s.onScreen} ${s.narration}`),
+        !(
+          (s.visual.type === "keyIdea" || s.visual.type === "key_point") &&
+          /x\s*=\s*1|check|verify|plug/i.test(
+            `${s.title} ${s.onScreen} ${s.visual.text}`,
+          )
+        ),
     );
-    const extras: VisualScene[] = [];
-    if (!hasScale) {
-      extras.push({
-        title: "Balance both sides",
-        onScreen: "Scale",
-        narration: "Think of the equation as a balance scale — keep both pans equal.",
-        beats: [{ atSec: 0 }, { atSec: 1.5 }, { atSec: 3 }],
-        visual: {
-          type: "balanceScale",
-          left: ["2x-5"],
-          right: ["-x-2"],
-          tilt: [-1, 0.5, 0],
-        },
-      });
-    } else {
-      // Ensure tilt ends balanced
-      scenes = scenes.map((s) => {
-        if (s.visual.type !== "balanceScale") return s;
-        const tilt = [...(s.visual.tilt || [])];
-        if (!tilt.length) tilt.push(-1, 0);
-        if (tilt[tilt.length - 1] !== 0) tilt.push(0);
-        return { ...s, visual: { ...s.visual, tilt }, beats: s.beats?.length ? s.beats : [{ atSec: 0 }] };
-      });
-    }
-    if (!hasCheck) extras.push(mathCheckScene(lesson));
-    if (extras.length) insertBeforeQuiz(extras);
+    insertBeforeQuiz(linearBalanceScenes(lang));
   }
 
   // Ensure every scene has a beat at 0
@@ -282,5 +345,20 @@ export function enrichVisualPlan(
     return { ...s, beats };
   });
 
-  return { ...plan, scenes };
+  let out: VisualLessonPlan = { ...plan, scenes };
+  out = filterBannedSubjectScenes(out, lesson);
+
+  if (out.scenes.length < 3) {
+    console.warn(
+      `[visual:enrich] scenes fell below 3 after filters — merging fallback (${subjectBucket(lesson)})`,
+    );
+    const fb = buildFallbackVisualPlan(lesson);
+    out = {
+      ...out,
+      title: out.title || fb.title,
+      scenes: [...out.scenes, ...fb.scenes].slice(0, 12),
+    };
+  }
+
+  return out;
 }

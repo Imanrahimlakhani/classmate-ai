@@ -33,7 +33,7 @@ const FRIENDLY: Record<string, string> = {
   arrow: "",
   coin: "Money",
   ledger: "Accounts",
-  scale: "Balance",
+  scale: "Both sides",
   car: "Motion",
   generic: "",
 };

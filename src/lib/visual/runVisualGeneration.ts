@@ -1,5 +1,10 @@
 import { getAdminDb } from "@/lib/firebase/admin";
-import { refundVideoCredits, getUserProfile } from "@/lib/credits/credits";
+import {
+  refundVideoCredits,
+  getUserProfile,
+  chargeVideoCredits,
+  VIDEO_CREDIT_COST,
+} from "@/lib/credits/credits";
 import { buildVisualLesson } from "@/lib/visual/buildVisualLesson";
 import { normalizeLessonContent } from "@/lib/schemas/lesson";
 import { buildLearnerContext, getLearnerProfile } from "@/lib/learner/context";
@@ -66,7 +71,6 @@ export async function runVisualGeneration(generationId: string): Promise<{
       String(generation.updatedAt || generation.createdAt || 0),
     );
     const stuckMs = Date.now() - (Number.isFinite(updatedAt) ? updatedAt : 0);
-    // Allow reclaim if stuck > 45s (previous fire-and-forget often never ran)
     if (stuckMs < 45_000 && generation.status !== "QUEUED") {
       console.info(
         `[visual] SKIP in-flight jobId=${generationId} status=${generation.status}`,
@@ -75,7 +79,7 @@ export async function runVisualGeneration(generationId: string): Promise<{
     }
   }
 
-  // Hard watchdog: planning budget is 60s; whole job fail+refund by 120s.
+  let maxPct = Math.max(0, Number(generation.progressPct) || 0);
   let watchdogFired = false;
   const watchdog = setTimeout(() => {
     watchdogFired = true;
@@ -89,17 +93,22 @@ export async function runVisualGeneration(generationId: string): Promise<{
         if (st === "COMPLETED" || st === "FAILED" || st === "REFUNDED") return;
         await setStatus(generationId, "FAILED", {
           errorMessage:
-            "Visual lesson timed out while planning. Credits refunded — tap Retry (free).",
+            "Visual lesson timed out while planning. Tap Retry (free).",
           phase: "watchdog",
+          progressPct: Math.min(maxPct, 95),
+          progressLabel: "Failed",
           model,
           location,
         });
-        await refundVideoCredits(String(generation.userId), generationId);
-        await setStatus(generationId, "REFUNDED", {
-          refundStatus: "REFUNDED",
-          errorMessage:
-            "Visual lesson timed out while planning. Credits refunded — tap Retry (free).",
-        });
+        // Only refund if we had already charged
+        if (Number(snap.data()?.creditsCharged) > 0) {
+          await refundVideoCredits(String(generation.userId), generationId);
+          await setStatus(generationId, "REFUNDED", {
+            refundStatus: "REFUNDED",
+            errorMessage:
+              "Visual lesson timed out while planning. Credits refunded — tap Retry (free).",
+          });
+        }
       } catch (err) {
         console.error(`[visual] WATCHDOG refund failed jobId=${generationId}`, err);
       }
@@ -112,6 +121,9 @@ export async function runVisualGeneration(generationId: string): Promise<{
       phase: "starting",
       model,
       location,
+      errorMessage: null,
+      progressPct: Math.max(maxPct, 2),
+      progressLabel: "Starting",
     });
 
     const lessonSnap = await getAdminDb()
@@ -129,8 +141,6 @@ export async function runVisualGeneration(generationId: string): Promise<{
       learner.learning || user?.learning,
     );
 
-    const phaseTimers: Record<string, number> = {};
-
     const built = await buildVisualLesson({
       lesson,
       userId: String(generation.userId),
@@ -139,7 +149,6 @@ export async function runVisualGeneration(generationId: string): Promise<{
       learnerContext,
       onPhase: async (phase) => {
         const now = Date.now();
-        phaseTimers[phase] = now;
         console.info(
           `[visual] PHASE=${phase} jobId=${generationId} model=${model} location=${location} t+${now - jobStarted}ms`,
         );
@@ -154,6 +163,7 @@ export async function runVisualGeneration(generationId: string): Promise<{
           phase,
           model,
           location,
+          errorMessage: null,
         });
       },
       onPartialPlan: async (partial, readySceneCount) => {
@@ -171,14 +181,17 @@ export async function runVisualGeneration(generationId: string): Promise<{
             partialReady: readySceneCount >= 1,
             model,
             location,
+            errorMessage: null,
           },
           { merge: true },
         );
       },
       onProgress: async (pct, label) => {
+        const next = Math.max(maxPct, Math.min(99, Math.round(pct)));
+        maxPct = next;
         await genRef.set(
           {
-            progressPct: pct,
+            progressPct: next,
             progressLabel: label,
             updatedAt: new Date().toISOString(),
           },
@@ -189,6 +202,40 @@ export async function runVisualGeneration(generationId: string): Promise<{
 
     if (watchdogFired) {
       console.warn(`[visual] completed after watchdog jobId=${generationId}`);
+    }
+
+    if (built.plan.scenes.length < 3) {
+      throw new Error(
+        `Visual lesson needs at least 3 scenes (got ${built.plan.scenes.length}).`,
+      );
+    }
+
+    // Charge only when Ready — skip for free retries
+    const freeRetry = Boolean(generation.freeRetry);
+    const alreadyCharged = Number(generation.creditsCharged) > 0;
+    if (!freeRetry && !alreadyCharged) {
+      try {
+        await chargeVideoCredits(
+          String(generation.userId),
+          generationId,
+          String(generation.lessonId),
+        );
+        await genRef.set(
+          {
+            creditsCharged: VIDEO_CREDIT_COST,
+            chargePending: false,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true },
+        );
+      } catch (chargeErr) {
+        console.error(`[visual] charge-on-ready failed jobId=${generationId}`, chargeErr);
+        throw new Error(
+          chargeErr instanceof Error && chargeErr.message === "INSUFFICIENT_CREDITS"
+            ? "Not enough credits to unlock this visual lesson."
+            : "Could not charge credits for the visual lesson.",
+        );
+      }
     }
 
     const completedAt = new Date().toISOString();
@@ -203,6 +250,8 @@ export async function runVisualGeneration(generationId: string): Promise<{
         durationSec: built.durationSec,
         partialReady: true,
         readySceneCount: built.plan.scenes.length,
+        progressPct: 100,
+        progressLabel: "Ready",
         errorMessage: null,
         storagePath: null,
         videoUrl: null,
@@ -227,15 +276,23 @@ export async function runVisualGeneration(generationId: string): Promise<{
       phase: "failed",
       model,
       location,
+      progressPct: Math.min(maxPct, 95),
+      progressLabel: "Failed — tap Retry",
       rawError: error instanceof Error ? error.message : String(error),
     });
     try {
-      await refundVideoCredits(String(generation.userId), generationId);
-      await setStatus(generationId, "REFUNDED", {
-        errorMessage: message,
-        refundStatus: "REFUNDED",
-      });
-      return { ok: false, status: "REFUNDED", error: message };
+      const snap = await genRef.get();
+      const charged = Number(snap.data()?.creditsCharged) > 0;
+      if (charged) {
+        await refundVideoCredits(String(generation.userId), generationId);
+        await setStatus(generationId, "REFUNDED", {
+          errorMessage: `${message} Credits refunded — tap Retry (free).`,
+          refundStatus: "REFUNDED",
+          progressLabel: "Failed — tap Retry",
+        });
+        return { ok: false, status: "REFUNDED", error: message };
+      }
+      return { ok: false, status: "FAILED", error: message };
     } catch (refundError) {
       console.error(`[visual] refund failed jobId=${generationId}`, refundError);
       return { ok: false, status: "FAILED", error: message };

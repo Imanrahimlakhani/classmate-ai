@@ -1,25 +1,15 @@
 import type { LessonContent } from "@/lib/schemas/lesson";
 import type { VisualLessonPlan, VisualScene } from "@/lib/schemas/visualLesson";
+import {
+  sceneViolatesSubjectRules,
+  subjectBucket,
+} from "@/lib/visual/subjectRules";
 
 export type PlanValidationIssue = {
   code: string;
   message: string;
   sceneIndex?: number;
 };
-
-function subjectBucket(lesson: LessonContent): "accounting" | "math" | "science" | "other" {
-  const blob = `${lesson.subject} ${lesson.topic} ${lesson.extractedQuestion || ""}`.toLowerCase();
-  if (/account|partner|journal|ledger|debit|credit|trial balance|appropriation/.test(blob)) {
-    return "accounting";
-  }
-  if (/photo|chloro|cell|biology|chemistry|physics|circuit|force|energy|plant/.test(blob)) {
-    return "science";
-  }
-  if (/math|algebra|equation|solve|calculus|geometry|trig/.test(blob)) {
-    return "math";
-  }
-  return "other";
-}
 
 function sceneType(scene: VisualScene): string {
   return scene.visual.type;
@@ -74,6 +64,14 @@ export function validateVisualPlan(
         sceneIndex: i,
       });
     }
+    const ban = sceneViolatesSubjectRules(scene, bucket);
+    if (ban) {
+      issues.push({
+        code: "subject_ban",
+        message: `Scene ${i + 1}: ${ban}`,
+        sceneIndex: i,
+      });
+    }
     const onScreen = (scene.onScreen || scene.title || "").trim();
     if (onScreen.split(/\s+/).filter(Boolean).length > 14) {
       issues.push({
@@ -95,6 +93,13 @@ export function validateVisualPlan(
         sceneIndex: i,
       });
     }
+  }
+
+  if (plan.scenes.length < 3) {
+    issues.push({
+      code: "too_few_scenes",
+      message: `Need at least 3 scenes (have ${plan.scenes.length})`,
+    });
   }
 
   if (bucket === "accounting") {

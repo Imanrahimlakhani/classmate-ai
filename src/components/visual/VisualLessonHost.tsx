@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getVideoGeneration, retryVideoGeneration } from "@/lib/api/client";
 import type { VisualLessonPlan } from "@/lib/schemas/visualLesson";
-import { normalizeVisualPlan } from "@/lib/schemas/visualLesson";
+import { softNormalizeVisualPlan } from "@/lib/schemas/visualLesson";
 import { VisualLesson } from "@/components/visual/VisualLesson";
 import { Button } from "@/components/ui/Button";
 import { friendlyAiError } from "@/lib/ai/errors";
@@ -48,6 +48,8 @@ export function VisualLessonHost({
     initialPlan ? initialPlan.scenes.length : null,
   );
   const [showReadyBurst, setShowReadyBurst] = useState(false);
+  const highWaterRef = useRef(initialPlan ? 100 : 5);
+  const phaseRankRef = useRef(0);
 
   useEffect(() => {
     setActiveGenerationId(generationId);
@@ -59,11 +61,13 @@ export function VisualLessonHost({
       setDraftPlan(initialPlan);
       setStatus("COMPLETED");
       setProgressPct(100);
+      highWaterRef.current = 100;
       return;
     }
     if (!activeGenerationId) {
       setStatus("QUEUED");
       setProgressPct(5);
+      highWaterRef.current = 5;
       return;
     }
 
@@ -71,13 +75,46 @@ export function VisualLessonHost({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startedAt = Date.now();
 
+    const phaseRank = (s: string) => {
+      const u = s.toUpperCase();
+      if (u === "FAILED" || u === "REFUNDED") return 90;
+      if (u === "COMPLETED") return 80;
+      if (u === "VOICING" || u === "RECORDING") return 50;
+      if (u === "VERIFYING") return 40;
+      if (u === "PLANNING" || u === "PROCESSING") return 30;
+      if (u === "QUEUED") return 10;
+      return 0;
+    };
+
     async function poll() {
       try {
         const res = await getVideoGeneration(activeGenerationId);
         if (cancelled) return;
-        setStatus(res.status);
-        onStatusChange?.(res.status);
-        if (typeof res.progressPct === "number") setProgressPct(res.progressPct);
+
+        const nextRank = phaseRank(res.status);
+        // Never move phase labels backwards (except into failed)
+        if (
+          nextRank >= phaseRankRef.current ||
+          res.status === "FAILED" ||
+          res.status === "REFUNDED"
+        ) {
+          phaseRankRef.current = nextRank;
+          setStatus(res.status);
+          onStatusChange?.(res.status);
+        }
+
+        if (typeof res.progressPct === "number") {
+          const next = Math.max(highWaterRef.current, res.progressPct);
+          // Cap below 100 until truly completed so we never stick at 100% on error
+          const capped =
+            res.status === "COMPLETED"
+              ? next
+              : res.status === "FAILED" || res.status === "REFUNDED"
+                ? Math.min(next, 95)
+                : Math.min(next, 99);
+          highWaterRef.current = capped;
+          setProgressPct(capped);
+        }
         if (res.progressLabel) setProgressLabel(res.progressLabel);
         if (typeof res.readySceneCount === "number") {
           setReadySceneCount(res.readySceneCount);
@@ -85,43 +122,42 @@ export function VisualLessonHost({
         if (Date.now() - startedAt > 60_000) setSlow(true);
 
         if (res.visualPlan) {
-          try {
-            const raw = res.visualPlan as VisualLessonPlan;
-            const normalized: VisualLessonPlan | null =
-              Array.isArray(raw.scenes) && raw.scenes.length >= 1
-                ? raw.scenes.length < 3 && res.status !== "COMPLETED"
-                  ? {
-                      title: raw.title || "Visual lesson",
-                      language: (raw.language === "ur" ? "ur" : "en") as "en" | "ur",
-                      answerChecked: raw.answerChecked !== false,
-                      scenes: raw.scenes,
-                    }
-                  : normalizeVisualPlan(res.visualPlan)
-                : null;
-            if (normalized) {
-              setDraftPlan(normalized);
-              const canPlayPartial =
-                res.status === "COMPLETED" ||
-                res.partialReady ||
-                (typeof res.readySceneCount === "number" &&
-                  res.readySceneCount >= 1);
-              if (canPlayPartial) {
-                if (res.status === "COMPLETED" && !plan) {
-                  setShowReadyBurst(true);
-                  window.setTimeout(() => setShowReadyBurst(false), 1400);
-                }
+          const normalized = softNormalizeVisualPlan(res.visualPlan);
+          if (normalized && normalized.scenes.length >= 1) {
+            setDraftPlan(normalized);
+            const canPlayPartial =
+              res.status === "COMPLETED" ||
+              res.partialReady ||
+              (typeof res.readySceneCount === "number" &&
+                res.readySceneCount >= 1);
+            if (canPlayPartial) {
+              if (
+                res.status === "COMPLETED" &&
+                normalized.scenes.length >= 3 &&
+                !plan
+              ) {
+                setShowReadyBurst(true);
+                window.setTimeout(() => setShowReadyBurst(false), 1400);
+              }
+              if (
+                res.status === "COMPLETED" &&
+                normalized.scenes.length < 3
+              ) {
+                setError(
+                  "Visual lesson was incomplete. Tap Retry (free).",
+                );
+                setStatus("FAILED");
+                setProgressPct(Math.min(highWaterRef.current, 95));
+              } else {
                 setPlan(normalized);
+                setError(null);
               }
             }
-          } catch (err) {
-            setError(
-              friendlyAiError(
-                err instanceof Error ? err.message : "Invalid visual lesson plan.",
-              ),
-            );
           }
         }
-        if (res.errorMessage) setError(friendlyAiError(res.errorMessage));
+        if (res.errorMessage && res.status !== "COMPLETED") {
+          setError(friendlyAiError(res.errorMessage));
+        }
         if (res.status === "COMPLETED" && res.visualPlan) return;
         if (res.status === "FAILED" || res.status === "REFUNDED") return;
         timer = setTimeout(poll, 2000);
@@ -149,6 +185,8 @@ export function VisualLessonHost({
     setSlow(false);
     setPlan(null);
     setDraftPlan(null);
+    highWaterRef.current = 5;
+    phaseRankRef.current = 0;
     setProgressPct(5);
     setProgressLabel(null);
     setReadySceneCount(null);
@@ -156,6 +194,12 @@ export function VisualLessonHost({
       const res = await retryVideoGeneration(lessonId);
       setActiveGenerationId(res.generationId);
       setStatus(res.status || "QUEUED");
+      if (typeof window !== "undefined" && lessonId) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("visual", "1");
+        url.searchParams.set("gid", res.generationId);
+        window.history.replaceState({}, "", url.toString());
+      }
     } catch (err) {
       setError(friendlyAiError(err));
       setStatus("FAILED");
@@ -168,7 +212,7 @@ export function VisualLessonHost({
     const src = draftPlan || plan;
     if (!src?.scenes?.length) return [];
     return src.scenes.map((s, i) => ({
-      title: s.title || s.onScreen || s.visual.type,
+      title: s.title || s.onScreen || "Scene",
       type: s.visual.type,
       voiced:
         Boolean(s.audioUrl || s.audioStoragePath) ||
@@ -224,10 +268,10 @@ export function VisualLessonHost({
       <TeacherPrepStage
         status={status}
         phase="failed"
-        progressPct={progressPct}
+        progressPct={Math.min(progressPct ?? 90, 95)}
         language={language}
         subject={subject}
-        error={error || "Visual lesson generation failed. Credits were refunded."}
+        error={error || "Visual lesson generation failed. Tap Retry (free)."}
         onRetry={() => void handleRetry()}
         retrying={retrying}
         questionPreview={questionPreview}
@@ -235,12 +279,13 @@ export function VisualLessonHost({
     );
   }
 
+  // Never show Ready/100% while still loading — even if a stale error string exists
   return (
     <div className="space-y-3">
       <TeacherPrepStage
         status={status}
-        phase={phase}
-        progressPct={progressPct ?? 8}
+        phase={phase === "ready" ? "voicing" : phase}
+        progressPct={Math.min(progressPct ?? 8, 99)}
         progressLabel={progressLabel}
         language={language}
         subject={subject}
@@ -250,7 +295,7 @@ export function VisualLessonHost({
         readySceneCount={readySceneCount}
         slow={slow}
         onOpenNotes={onOpenNotes}
-        error={error}
+        error={error && status !== "COMPLETED" ? error : null}
       />
       {!activeGenerationId ? (
         <div className="flex justify-end">

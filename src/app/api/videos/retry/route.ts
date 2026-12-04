@@ -89,15 +89,6 @@ export async function POST(request: Request) {
       console.info(`[visual] after() retry await jobId=${generationId}`);
       await job;
     });
-    if (process.env.NODE_ENV !== "production") {
-      console.info(`[visual] DEV await retry jobId=${generationId}`);
-      const result = await job;
-      return NextResponse.json({
-        generationId,
-        status: result.status || "QUEUED",
-        error: "error" in result ? result.error : undefined,
-      });
-    }
 
     return NextResponse.json({ generationId, status: "QUEUED" });
   } catch (error) {

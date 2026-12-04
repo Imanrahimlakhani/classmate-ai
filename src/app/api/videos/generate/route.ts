@@ -4,7 +4,7 @@ import { AuthError, verifyBearerToken } from "@/lib/auth/verify-request";
 import { getAdminDb } from "@/lib/firebase/admin";
 import {
   VIDEO_CREDIT_COST,
-  chargeVideoCredits,
+  enqueueVisualGeneration,
   getUserCredits,
 } from "@/lib/credits/credits";
 import { VIDEO_ENABLED } from "@/lib/config";
@@ -68,6 +68,7 @@ export async function POST(request: Request) {
       const existing = existingCompleted.docs[0]!.data();
       return NextResponse.json({
         generation: existing,
+        generationId: existing.generationId || existingCompleted.docs[0]!.id,
         reused: true,
         message: "A completed visual lesson already exists. Replay is free.",
       });
@@ -88,16 +89,14 @@ export async function POST(request: Request) {
     const generationId = randomUUID();
 
     try {
-      const charged = await chargeVideoCredits({
+      // Enqueue only — charge happens when the job reaches Ready/COMPLETED.
+      const enqueued = await enqueueVisualGeneration({
         uid: token.uid,
         generationId,
         lessonId: body.lessonId,
         clientRequestId: body.clientRequestId,
       });
 
-      // Run in-process. Prefer after() so the client can poll generationId
-      // immediately; also keep a strong reference and kick the job now so
-      // Next/dev cannot GC a fire-and-forget fetch (the old bug).
       const job = runVisualGeneration(generationId).catch((err) => {
         console.error(`[visual] job crashed jobId=${generationId}`, err);
         return { ok: false as const, status: "FAILED", error: String(err) };
@@ -106,28 +105,18 @@ export async function POST(request: Request) {
         console.info(`[visual] after() await jobId=${generationId}`);
         await job;
       });
-      // In development, also await so the pipeline cannot be killed mid-flight.
-      if (process.env.NODE_ENV !== "production") {
-        console.info(`[visual] DEV await jobId=${generationId}`);
-        await job;
-        return NextResponse.json({
-          generationId,
-          status: "COMPLETED",
-          kind: "visual_lesson",
-          credits: charged.credits,
-          creditsCharged: VIDEO_CREDIT_COST,
-        });
-      }
 
+      // Never block the HTTP response on the full pipeline (avoids mid-gen remounts).
       return NextResponse.json({
         generationId,
         status: "QUEUED",
         kind: "visual_lesson",
-        credits: charged.credits,
-        creditsCharged: VIDEO_CREDIT_COST,
+        credits: enqueued.credits,
+        creditsCharged: 0,
+        chargeWhenReady: true,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Charge failed";
+      const message = error instanceof Error ? error.message : "Enqueue failed";
       if (message.startsWith("DUPLICATE_REQUEST:")) {
         const existingId = message.split(":")[1];
         const snap = await getAdminDb()
@@ -136,6 +125,7 @@ export async function POST(request: Request) {
           .get();
         return NextResponse.json({
           generation: snap.data(),
+          generationId: existingId,
           reused: true,
         });
       }

@@ -3,6 +3,7 @@ import type { VisualLessonPlan, VisualScene } from "@/lib/schemas/visualLesson";
 import { planVisualLesson } from "@/lib/visual/planAgent";
 import { verifyAndRepairVisualPlan } from "@/lib/visual/verifyScenes";
 import { enrichVisualPlan } from "@/lib/visual/enrichPlan";
+import { buildFallbackVisualPlan } from "@/lib/visual/fallbackPlan";
 import {
   estimateSpeechDurationSec,
   synthesizeSpeech,
@@ -79,18 +80,28 @@ export async function buildVisualLesson(input: {
     );
   };
 
+  let highWater = 0;
+  const bumpProgress = async (pct: number, label: string) => {
+    const next = Math.max(highWater, Math.min(99, Math.round(pct)));
+    highWater = next;
+    await input.onProgress?.(next, label);
+  };
+
   try {
     let t0 = phaseStart("PLANNING");
     await input.onPhase?.("PLANNING");
-    await input.onProgress?.(5, "Planning scenes");
+    await bumpProgress(5, "Planning scenes");
     assertBudget("planning");
-    const drafted = await withTimeout(
+    let drafted = await withTimeout(
       planVisualLesson(input.lesson, input.learnerContext),
       PLAN_TIMEOUT_MS,
       "Planning scenes",
     );
+    if (drafted.scenes.length < 3) {
+      drafted = buildFallbackVisualPlan(input.lesson);
+    }
     phaseEnd("PLANNING", t0, `scenes=${drafted.scenes.length}`);
-    await input.onProgress?.(25, "Plan ready");
+    await bumpProgress(25, "Plan ready");
 
     t0 = phaseStart("VERIFYING");
     await input.onPhase?.("VERIFYING");
@@ -100,9 +111,18 @@ export async function buildVisualLesson(input: {
       40_000,
       "Verifying scenes",
     );
-    const verified = enrichVisualPlan(repaired, input.lesson);
+    let verified = enrichVisualPlan(repaired, input.lesson);
+    if (verified.scenes.length < 3) {
+      verified = enrichVisualPlan(
+        buildFallbackVisualPlan(input.lesson),
+        input.lesson,
+      );
+    }
+    if (verified.scenes.length < 3) {
+      verified = buildFallbackVisualPlan(input.lesson);
+    }
     phaseEnd("VERIFYING", t0, `scenes=${verified.scenes.length}`);
-    await input.onProgress?.(35, "Verified");
+    await bumpProgress(35, "Verified");
 
     t0 = phaseStart("VOICING");
     await input.onPhase?.("VOICING");
@@ -140,9 +160,8 @@ export async function buildVisualLesson(input: {
       return ready;
     };
 
-    // Voice scene 1 first so playback can start <20s, then parallelize the rest.
     const first = await voiceOne(verified.scenes[0]!, 0);
-    await input.onProgress?.(45, "Scene 1 ready");
+    await bumpProgress(45, "Scene 1 ready");
     if (input.onPartialPlan) {
       await input.onPartialPlan(
         { ...verified, language, scenes: [first] },
@@ -157,8 +176,10 @@ export async function buildVisualLesson(input: {
       const ready = await voiceOne(scene, i);
       completed += 1;
       const pct = 45 + Math.round((completed / verified.scenes.length) * 50);
-      await input.onProgress?.(pct, `Voicing ${completed}/${verified.scenes.length}`);
-      // Publish contiguous prefix so player can keep going.
+      await bumpProgress(
+        pct,
+        `Voicing ${completed}/${verified.scenes.length}`,
+      );
       const prefix: VisualScene[] = [];
       for (let j = 0; j < voiced.length; j++) {
         if (!voiced[j]) break;
@@ -174,6 +195,11 @@ export async function buildVisualLesson(input: {
     });
 
     const scenes = voiced.filter(Boolean) as VisualScene[];
+    if (scenes.length < 3) {
+      throw new Error(
+        `Visual lesson needs at least 3 scenes (voiced ${scenes.length}).`,
+      );
+    }
     const totalDuration = scenes.reduce(
       (sum, s) => sum + (s.durationSec || 0),
       0,
@@ -183,6 +209,7 @@ export async function buildVisualLesson(input: {
       t0,
       `scenes=${scenes.length} durationSec=${totalDuration}`,
     );
+    highWater = 100;
     await input.onProgress?.(100, "Ready");
     await input.onPhase?.("COMPLETED");
 

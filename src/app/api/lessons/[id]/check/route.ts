@@ -145,7 +145,7 @@ export async function POST(
               learner.learning || user?.learning,
             ),
           }),
-          35_000,
+          15_000,
           "Quick check grading",
         );
       } catch (gradeErr) {
@@ -153,28 +153,23 @@ export async function POST(
         const localOk =
           !!activeCheck.expectedAnswer &&
           answersMatchLocally(studentAnswer, activeCheck.expectedAnswer);
+        if (!localOk) {
+          return NextResponse.json(
+            {
+              error:
+                "Grading timed out. Tap Retry to try again — math answers are graded locally when possible.",
+              retryable: true,
+            },
+            { status: 504 },
+          );
+        }
         result = {
-          isCorrect: localOk,
-          feedback: localOk
-            ? "Yes — that matches."
-            : "We couldn't reach the grader in time. Compare with the expected idea and try again.",
-          misconception: localOk ? "" : "grading timeout",
-          reteach: localOk
-            ? ""
-            : `Expected something like: ${activeCheck.expectedAnswer || lesson.finalAnswer}`,
-          masteryStatus: localOk
-            ? "MASTERED"
-            : priorMisses >= 1
-              ? "STRUGGLING"
-              : "LEARNING",
-          nextCheck: localOk
-            ? null
-            : {
-                prompt: activeCheck.prompt,
-                expectedAnswer: activeCheck.expectedAnswer,
-                conceptFocus: activeCheck.conceptFocus,
-                hint: activeCheck.hint || "",
-              },
+          isCorrect: true,
+          feedback: "Yes — that matches.",
+          misconception: "",
+          reteach: "",
+          masteryStatus: "MASTERED",
+          nextCheck: null,
         };
       }
     }

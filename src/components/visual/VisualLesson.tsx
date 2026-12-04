@@ -26,11 +26,21 @@ import { Button } from "@/components/ui/Button";
 import { SceneRenderer } from "@/components/visual/SceneRenderer";
 import { stripRetiredPersonaNames } from "@/lib/lesson/sanitizeTeacherText";
 
-function subtitleLines(narration: string, progress: number): string {
-  const sentences = stripRetiredPersonaNames(narration)
+/** Split on sentence boundaries; never after Rs. / e.g. / i.e. / Mr. etc. */
+function splitNarrationSentences(narration: string): string[] {
+  const protectedText = stripRetiredPersonaNames(narration)
+    .replace(/\b(Rs|rs|e\.g|i\.e|Mr|Mrs|Ms|Dr|vs)\./gi, (_, a: string) =>
+      `${a.replace(/\./g, "\u2024")}\u2024`,
+    )
+    .replace(/\b(Rs|rs)\u2024/g, "$1\u2024");
+  return protectedText
     .split(/(?<=[.!?۔؟])\s+/)
-    .map((s) => s.trim())
+    .map((s) => s.replace(/\u2024/g, ".").trim())
     .filter(Boolean);
+}
+
+function subtitleLines(narration: string, progress: number): string {
+  const sentences = splitNarrationSentences(narration);
   if (!sentences.length) return "";
   const idx = Math.min(
     sentences.length - 1,
