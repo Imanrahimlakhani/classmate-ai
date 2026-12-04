@@ -10,7 +10,13 @@ import { config } from "@/lib/config";
  * gdp-event-tcbkeb only serves gemini-3.5-flash @ global — keep dead models
  * out of the hot path so a 429 doesn't cascade into minutes of 404 noise.
  */
-export const FALLBACK_MODELS = ["gemini-3.5-flash"] as const;
+/** Developer API + Vertex-friendly model ids (first working wins). */
+export const FALLBACK_MODELS = [
+  "gemini-3.5-flash",
+  "gemini-flash-latest",
+  "gemini-3.5-flash-lite",
+  "gemini-2.0-flash",
+] as const;
 
 export type GenerateContentParams = {
   model?: string;
@@ -31,7 +37,28 @@ type GeminiGlobals = typeof globalThis & {
   __classmateAiClient?: GoogleGenAI;
   __classmateAiClientKey?: string;
   __classmateWorkingModel?: string;
+  __classmateActiveApiKey?: string;
 };
+
+function listApiKeys(): string[] {
+  return [
+    process.env.GEMINI_API_KEY?.trim(),
+    process.env.GEMINI_API_KEY_FALLBACK?.trim(),
+  ].filter((k): k is string => Boolean(k));
+}
+
+function activeApiKey(): string | undefined {
+  const g = globalThis as GeminiGlobals;
+  if (g.__classmateActiveApiKey) return g.__classmateActiveApiKey;
+  return listApiKeys()[0];
+}
+
+function promoteApiKey(key: string) {
+  const g = globalThis as GeminiGlobals;
+  g.__classmateActiveApiKey = key;
+  delete g.__classmateAiClient;
+  delete g.__classmateAiClientKey;
+}
 
 function resolveModelId(preferred?: string): string {
   const g = globalThis as GeminiGlobals;
@@ -72,8 +99,8 @@ export function resolveProject(): string {
 }
 
 function clientCacheKey(location = resolveLocation()): string {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (apiKey) return `api:${apiKey.slice(0, 8)}`;
+  const apiKey = activeApiKey();
+  if (apiKey) return `api:${apiKey.slice(0, 12)}`;
   return `vertex:${resolveProject()}:${location}`;
 }
 
@@ -84,7 +111,7 @@ export function getAiClient(location = resolveLocation()): GoogleGenAI {
     return g.__classmateAiClient;
   }
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = activeApiKey();
   const client = apiKey
     ? new GoogleGenAI({ apiKey })
     : new GoogleGenAI({
@@ -103,6 +130,18 @@ export function resetAiClient(): void {
   const g = globalThis as GeminiGlobals;
   delete g.__classmateAiClient;
   delete g.__classmateAiClientKey;
+  delete g.__classmateActiveApiKey;
+}
+
+function isApiKeyFailure(err: unknown): boolean {
+  const { status, message } = extractModelError(err);
+  return (
+    Number(status) === 400 ||
+    Number(status) === 401 ||
+    Number(status) === 403 ||
+    Number(status) === 429 ||
+    /api.?key|invalid.?key|permission|quota|billing|exhausted/i.test(message)
+  );
 }
 
 export function setWorkingModel(model: string): void {
@@ -267,47 +306,63 @@ export async function generateWithFallback(
   params: GenerateContentParams,
 ): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
   const location = resolveLocation();
-  const ai = getAiClient(location);
+  const keys = listApiKeys();
+  const keyPasses = keys.length ? keys : [undefined];
   const chain = modelFallbackChain(params.model);
   let lastError: unknown;
 
-  for (let i = 0; i < chain.length; i++) {
-    const model = chain[i]!;
-    // Same-model retries for transient 429s before switching models.
-    const attempts = 3;
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      try {
-        const result = await ai.models.generateContent({
-          model,
-          contents: params.contents as never,
-          config: params.config as never,
-        });
-        if (i > 0 || attempt > 0) {
-          console.info(
-            `[ai] OK model=${model} location=${location} attempt=${attempt + 1}`,
-          );
+  for (let k = 0; k < keyPasses.length; k++) {
+    const key = keyPasses[k];
+    if (key) promoteApiKey(key);
+    const ai = getAiClient(location);
+    const keyLabel = key ? `api:${key.slice(0, 10)}…` : "vertex";
+
+    for (let i = 0; i < chain.length; i++) {
+      const model = chain[i]!;
+      const attempts = 3;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        try {
+          const result = await ai.models.generateContent({
+            model,
+            contents: params.contents as never,
+            config: params.config as never,
+          });
+          if (i > 0 || attempt > 0 || k > 0) {
+            console.info(
+              `[ai] OK model=${model} auth=${keyLabel} attempt=${attempt + 1}`,
+            );
+          }
           setWorkingModel(model);
+          return result;
+        } catch (err) {
+          lastError = err;
+          logModelFailure(model, err, location);
+          if (isRateLimitError(err) && attempt < attempts - 1) {
+            const wait = 1500 * (attempt + 1);
+            console.warn(
+              `[ai] 429 model=${model} auth=${keyLabel} — retry in ${wait}ms`,
+            );
+            await sleep(wait);
+            continue;
+          }
+          break;
         }
-        return result;
-      } catch (err) {
-        lastError = err;
-        logModelFailure(model, err, location);
-        if (isRateLimitError(err) && attempt < attempts - 1) {
-          const wait = 1500 * (attempt + 1);
-          console.warn(
-            `[ai] 429 model=${model} — retry in ${wait}ms (attempt ${attempt + 1}/${attempts})`,
-          );
-          await sleep(wait);
-          continue;
-        }
-        break;
       }
+
+      if (isRetryableModelError(lastError) && i < chain.length - 1) {
+        console.warn(`[ai] → trying next model ${chain[i + 1]}`);
+        continue;
+      }
+      break;
     }
 
-    const canFallback =
-      isRetryableModelError(lastError) && i < chain.length - 1;
-    if (canFallback) {
-      console.warn(`[ai] → trying next model ${chain[i + 1]}`);
+    // Exhausted models on this key — try fallback API key once.
+    if (
+      key &&
+      k < keyPasses.length - 1 &&
+      isApiKeyFailure(lastError)
+    ) {
+      console.warn(`[ai] → switching to fallback GEMINI_API_KEY`);
       continue;
     }
     break;
@@ -341,52 +396,65 @@ export async function probeModels(input?: {
   const models = input?.models?.length
     ? input.models
     : [...new Set([resolveModelId(), ...FALLBACK_MODELS])];
-  const mode = process.env.GEMINI_API_KEY?.trim() ? "api_key" : "vertex";
-  const ai = getAiClient(location);
+  const keys = listApiKeys();
+  const mode = keys.length ? "api_key" : "vertex";
+  const keyPasses = keys.length ? keys : [undefined];
   const results: HealthProbeResult[] = [];
   let workingModel: string | null = null;
 
-  for (const model of models) {
-    const started = Date.now();
-    try {
-      const res = await ai.models.generateContent({
-        model,
-        contents: "Reply with exactly: OK",
-        config: {
-          temperature: 0,
-          maxOutputTokens: 8,
-        },
-      });
-      const text =
-        res.text ||
-        res.candidates?.[0]?.content?.parts
-          ?.map((p) => ("text" in p ? String(p.text || "") : ""))
-          .join("") ||
-        "";
-      results.push({
-        model,
-        location,
-        ok: true,
-        ms: Date.now() - started,
-        sample: text.slice(0, 40),
-      });
-      if (!workingModel) {
-        workingModel = model;
-        setWorkingModel(model);
+  for (let k = 0; k < keyPasses.length; k++) {
+    const key = keyPasses[k];
+    if (key) promoteApiKey(key);
+    const ai = getAiClient(location);
+    const keyTag = key ? `api:${key.slice(0, 10)}…` : "vertex";
+
+    for (const model of models) {
+      const started = Date.now();
+      try {
+        const res = await ai.models.generateContent({
+          model,
+          contents: "Reply with exactly: OK",
+          config: {
+            temperature: 0,
+            maxOutputTokens: 8,
+          },
+        });
+        const text =
+          res.text ||
+          res.candidates?.[0]?.content?.parts
+            ?.map((p) => ("text" in p ? String(p.text || "") : ""))
+            .join("") ||
+          "";
+        results.push({
+          model,
+          location,
+          ok: true,
+          ms: Date.now() - started,
+          sample: text.slice(0, 40),
+        });
+        if (!workingModel) {
+          workingModel = model;
+          setWorkingModel(model);
+        }
+        console.info(
+          `[ai] HEALTH ok model=${model} auth=${keyTag} ms=${Date.now() - started}`,
+        );
+      } catch (err) {
+        const logged = logModelFailure(model, err, location);
+        results.push({
+          model,
+          location,
+          ok: false,
+          ms: Date.now() - started,
+          status: logged.status,
+          message: logged.message,
+        });
       }
-      console.info(
-        `[ai] HEALTH ok model=${model} location=${location} ms=${Date.now() - started}`,
-      );
-    } catch (err) {
-      const logged = logModelFailure(model, err, location);
-      results.push({
-        model,
-        location,
-        ok: false,
-        ms: Date.now() - started,
-        status: logged.status,
-        message: logged.message,
-      });
+    }
+
+    if (workingModel) break;
+    if (k < keyPasses.length - 1) {
+      console.warn(`[ai] HEALTH primary key failed — trying fallback key`);
     }
   }
 
