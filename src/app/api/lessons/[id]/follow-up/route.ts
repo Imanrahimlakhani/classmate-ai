@@ -9,6 +9,7 @@ import {
   getUserCredits,
   getUserProfile,
 } from "@/lib/credits/credits";
+import { buildLearnerContext } from "@/lib/learner/context";
 import type { PreferredLanguage } from "@/lib/types";
 
 /** Long teaching agent runs — keep the route alive for production hosts. */
@@ -97,6 +98,7 @@ ${body.question.trim()}`;
       inputType: "TEXT",
       explanationMode,
       learningLevel: profile?.learningLevel,
+      learnerContext: buildLearnerContext(profile?.profile),
     });
 
     const lessonId = randomUUID();

@@ -37,7 +37,7 @@ export default function RegisterPage() {
       if (name.trim()) {
         await updateProfile(cred.user, { displayName: name.trim() });
       }
-      router.push("/dashboard");
+      router.push("/onboarding");
     } catch (err) {
       const code =
         err && typeof err === "object" && "code" in err
@@ -62,7 +62,7 @@ export default function RegisterPage() {
     setLoading(true);
     try {
       await signInWithPopup(getClientAuth(), getGoogleProvider());
-      router.push("/dashboard");
+      router.push("/onboarding");
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Google sign-up failed.",

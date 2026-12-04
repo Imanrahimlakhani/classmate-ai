@@ -74,7 +74,10 @@ export default function DashboardPage() {
     return () => document.removeEventListener("click", onDocClick);
   }, []);
 
+  const learner = profile?.profile;
   const nameCandidates = [
+    learner?.nickname,
+    learner?.name,
     profile?.displayName,
     user?.displayName,
     user?.email?.split("@")[0],
@@ -83,6 +86,8 @@ export default function DashboardPage() {
     nameCandidates
       .map((v) => v?.trim())
       .find((v) => v && !v.includes("@")) || "Learner";
+  const workingOn = learner?.gaps?.[0];
+  const levelEntries = Object.entries(learner?.levels || {}).slice(0, 4);
 
   return (
     <AuthGate>
@@ -141,6 +146,29 @@ export default function DashboardPage() {
             <p className="mt-1 text-foreground-muted">
               Ask anything — we&apos;ll break it down step by step.
             </p>
+            {learner?.onboardingCompleted ? (
+              <div className="mt-4 rounded-2xl border border-sky-100 bg-sky-50/80 px-4 py-3">
+                <p className="text-sm font-medium text-sky-900">
+                  Your teacher knows you 👋
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {levelEntries.map(([subject, level]) => (
+                    <Badge key={subject} variant="neutral">
+                      {subject}: {level}
+                    </Badge>
+                  ))}
+                  {workingOn ? (
+                    <Badge variant="default">Working on: {workingOn}</Badge>
+                  ) : null}
+                </div>
+                <Link
+                  href="/onboarding?edit=1"
+                  className="mt-2 inline-block text-xs font-medium text-sky-700 hover:underline"
+                >
+                  Update my profile
+                </Link>
+              </div>
+            ) : null}
             <Card className="mt-6">
               <CardContent className="pt-6">
                 <QuestionComposer onLessonCreated={() => void loadLessons()} />

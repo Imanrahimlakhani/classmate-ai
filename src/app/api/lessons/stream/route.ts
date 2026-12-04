@@ -5,6 +5,7 @@ import { runTeachingAgent } from "@/lib/gemini/agent";
 import { rateLimit } from "@/lib/rate-limit";
 import { ALLOWED_IMAGE_MIME, MAX_IMAGE_BYTES } from "@/lib/config";
 import { getUserProfile } from "@/lib/credits/credits";
+import { buildLearnerContext } from "@/lib/learner/context";
 import type { AgentProgressEvent } from "@/lib/agent/progress";
 import type { ExplanationMode, InputType, PreferredLanguage } from "@/lib/types";
 
@@ -135,6 +136,7 @@ export async function POST(request: Request) {
           inputType,
           explanationMode,
           learningLevel: profile?.learningLevel,
+          learnerContext: buildLearnerContext(profile?.profile),
           onProgress: (event) => send(event),
         });
 

@@ -8,6 +8,13 @@ import {
   type CheckQuestion,
   type LessonContent,
 } from "@/lib/schemas/lesson";
+import {
+  getUserProfile,
+  saveLearnerProfile,
+} from "@/lib/credits/credits";
+import { adaptLearnerAfterCheck } from "@/lib/learner/adapt";
+import { emptyLearnerProfile } from "@/lib/learner/types";
+import { buildLearnerContext } from "@/lib/learner/context";
 
 function toLessonContent(raw: Record<string, unknown>): LessonContent {
   const {
@@ -96,11 +103,13 @@ export async function POST(
       (a) => a.isCorrect === false,
     ).length;
 
+    const user = await getUserProfile(token.uid);
     const result = await runMasteryCheck({
       lesson,
       check: activeCheck,
       studentAnswer,
       priorMisses,
+      learnerContext: buildLearnerContext(user?.profile),
     });
 
     const now = new Date().toISOString();
@@ -131,6 +140,30 @@ export async function POST(
       },
       { merge: true },
     );
+
+    // Keep adapting the learner profile from quiz outcomes.
+    if (user?.profile?.onboardingCompleted) {
+      const recent = [...(mastery.attempts || []), attempt];
+      let streak = 0;
+      for (let i = recent.length - 1; i >= 0; i--) {
+        if (recent[i]?.isCorrect) streak += 1;
+        else break;
+      }
+      const adapted = adaptLearnerAfterCheck(
+        user.profile || emptyLearnerProfile(),
+        {
+          subject: lesson.subject || "General",
+          conceptFocus: activeCheck.conceptFocus,
+          isCorrect: result.isCorrect,
+          recentCorrectStreak: streak,
+        },
+      );
+      try {
+        await saveLearnerProfile(token.uid, adapted);
+      } catch (adaptErr) {
+        console.warn("learner adapt failed", adaptErr);
+      }
+    }
 
     return NextResponse.json({
       result: {

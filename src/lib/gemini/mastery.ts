@@ -80,11 +80,14 @@ export async function runMasteryCheck(input: {
   check: CheckQuestion;
   studentAnswer: string;
   priorMisses?: number;
+  learnerContext?: string;
 }): Promise<MasteryCheckResult> {
   const ai = getGenAI();
   const model = getGeminiModelName();
 
-  const prompt = `Lesson topic: ${input.lesson.topic}
+  const prompt = `${input.learnerContext || ""}
+
+Lesson topic: ${input.lesson.topic}
 Subject: ${input.lesson.subject}
 Teaching level: ${input.lesson.teachingLevel}
 Language: ${input.lesson.language}

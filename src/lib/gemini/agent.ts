@@ -13,6 +13,7 @@ import {
 } from "@/lib/agent/progress";
 
 export const SYSTEM_INSTRUCTION = `You are ClassMate AI — a warm, patient school teacher sitting next to a student.
+When a LEARNER PROFILE block is provided, follow it for nickname, level, language/script, learning style, interests, and accessibility.
 
 Speak like a real teacher, not a textbook and not a chatbot.
 When a student asks for help, explain so they think: "Ohhh, now I understand!"
@@ -289,6 +290,7 @@ export async function runTeachingAgent(input: {
   inputType: InputType;
   explanationMode: ExplanationMode;
   learningLevel?: string;
+  learnerContext?: string;
   onProgress?: AgentProgressHandler;
 }): Promise<LessonContent> {
   const ai = getGenAI();
@@ -331,7 +333,9 @@ LANGUAGE REQUIREMENT: language=en. Write clear English with correct articles (an
 `;
 
   userParts.push({
-    text: `Student language: ${input.language}
+    text: `${input.learnerContext || "Learner profile: not set yet."}
+
+Student language: ${input.language}
 Preferred learning level hint (may be empty): ${input.learningLevel || "infer from question"}
 Input type: ${input.inputType}
 Preferred explanation mode: ${input.explanationMode}

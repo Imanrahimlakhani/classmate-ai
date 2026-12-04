@@ -20,6 +20,7 @@ export async function buildVisualLesson(input: {
   userId: string;
   lessonId: string;
   generationId: string;
+  learnerContext?: string;
   onPhase?: (phase: VisualBuildPhase) => Promise<void> | void;
 }): Promise<{ plan: VisualLessonPlan; durationSec: number }> {
   const language = (
@@ -27,7 +28,7 @@ export async function buildVisualLesson(input: {
   ) as PreferredLanguage;
 
   await input.onPhase?.("PLANNING");
-  const drafted = await planVisualLesson(input.lesson);
+  const drafted = await planVisualLesson(input.lesson, input.learnerContext);
 
   await input.onPhase?.("VERIFYING");
   const verified = await verifyAndRepairVisualPlan(drafted, input.lesson);

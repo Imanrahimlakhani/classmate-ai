@@ -67,6 +67,28 @@ export default function SettingsPage() {
         <main className="mx-auto max-w-lg px-4 py-8 sm:px-6 space-y-6">
           <Card>
             <CardHeader>
+              <CardTitle>Your learning profile</CardTitle>
+              <CardDescription>
+                Nickname, grade, subjects, and how you learn — this personalizes
+                every lesson.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-foreground-muted mb-3">
+                {profile?.profile?.nickname
+                  ? `Signed in as ${profile.profile.nickname} · ${profile.profile.grade || ""}`
+                  : "Complete onboarding so your teacher can know you."}
+              </p>
+              <Link href="/onboarding?edit=1">
+                <Button type="button" variant="secondary">
+                  Update my profile
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <CardTitle>Settings</CardTitle>
               <CardDescription>
                 Tune how ClassMate AI explains things for you.

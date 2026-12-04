@@ -3,6 +3,8 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { refundVideoCredits } from "@/lib/credits/credits";
 import { buildVisualLesson } from "@/lib/visual/buildVisualLesson";
 import { normalizeLessonContent } from "@/lib/schemas/lesson";
+import { getUserProfile } from "@/lib/credits/credits";
+import { buildLearnerContext } from "@/lib/learner/context";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,12 +72,15 @@ export async function POST(
     }
     const lessonRaw = lessonSnap.data()!;
     const lesson = normalizeLessonContent(lessonRaw);
+    const user = await getUserProfile(String(generation.userId));
+    const learnerContext = buildLearnerContext(user?.profile);
 
     const built = await buildVisualLesson({
       lesson,
       userId: String(generation.userId),
       lessonId: String(generation.lessonId),
       generationId,
+      learnerContext,
       onPhase: async (phase) => {
         await setStatus(generationId, phase, {
           kind: "visual_lesson",

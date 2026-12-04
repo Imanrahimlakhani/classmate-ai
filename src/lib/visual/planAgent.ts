@@ -9,7 +9,8 @@ import {
 import type { LessonContent } from "@/lib/schemas/lesson";
 
 const SYSTEM = `You are ClassMate AI's visual lesson director.
-Turn a verified written lesson into a short animated visual lesson plan for a patient teacher talking to a 12-year-old.
+Turn a verified written lesson into a short animated visual lesson plan for a patient teacher.
+When a LEARNER PROFILE is provided, match that student's nickname, level, language/script, interests, and learning style (not a generic 12-year-old).
 
 Rules:
 - Use ONLY facts from the verified lesson. Do not invent new math or science facts.
@@ -180,6 +181,7 @@ Formulas: ${(lesson.relevantFormulas || []).join(" ; ")}`;
 
 export async function planVisualLesson(
   lesson: LessonContent,
+  learnerContext?: string,
 ): Promise<VisualLessonPlan> {
   const ai = getGenAI();
   const model = getGeminiModelName();
@@ -191,6 +193,8 @@ export async function planVisualLesson(
         parts: [
           {
             text: `Create a visual lesson plan JSON from this verified lesson.
+
+${learnerContext || "Learner profile: not set yet."}
 
 ${lessonBrief(lesson)}
 

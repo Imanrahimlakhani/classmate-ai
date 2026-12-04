@@ -206,7 +206,7 @@ export async function getUserCredits(uid: string): Promise<number> {
 export async function getUserProfile(uid: string): Promise<UserProfile | null> {
   const snap = await userRef(uid).get();
   if (!snap.exists) return null;
-  return snap.data() as UserProfile;
+  return { ...(snap.data() as UserProfile), uid };
 }
 
 export async function updateUserSettings(
@@ -222,6 +222,36 @@ export async function updateUserSettings(
     },
     { merge: true },
   );
+}
+
+export async function saveLearnerProfile(
+  uid: string,
+  learner: import("@/lib/learner/types").LearnerProfile,
+): Promise<UserProfile> {
+  const {
+    preferredLanguageFromLearner,
+  } = await import("@/lib/learner/types");
+  const now = new Date().toISOString();
+  const profile = {
+    ...learner,
+    onboardingCompleted: true,
+    updatedAt: now,
+  };
+  await userRef(uid).set(
+    {
+      profile,
+      displayName: profile.nickname || profile.name || undefined,
+      preferredLanguage: preferredLanguageFromLearner(profile),
+      learningLevel: profile.accessibility?.simplerWords
+        ? "beginner"
+        : "intermediate",
+      updatedAt: now,
+    },
+    { merge: true },
+  );
+  const next = await getUserProfile(uid);
+  if (!next) throw new Error("Failed to save learner profile.");
+  return next;
 }
 
 function chargeTxnId(generationId: string): string {

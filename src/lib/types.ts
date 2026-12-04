@@ -41,6 +41,8 @@ export type VideoGenerationStatus =
   | "FAILED"
   | "REFUNDED";
 
+import type { LearnerProfile } from "@/lib/learner/types";
+
 export interface UserProfile {
   uid: string;
   email?: string | null;
@@ -49,6 +51,8 @@ export interface UserProfile {
   credits: number;
   preferredLanguage?: string;
   learningLevel?: string;
+  /** Kid onboarding + personalization (users/{uid}.profile). */
+  profile?: LearnerProfile | null;
   registrationBonusAwarded?: boolean;
   /** One-time bump to ≥1000 credits for existing accounts */
   creditPack1000Awarded?: boolean;
