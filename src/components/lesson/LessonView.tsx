@@ -4,7 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
 import { Copy, Video } from "lucide-react";
-import { config } from "@/lib/config";
+import { VIDEO_ENABLED, config } from "@/lib/config";
 import {
   requestVideoGeneration,
   submitFollowUp,
@@ -12,6 +12,7 @@ import {
   type LessonDetailResponse,
 } from "@/lib/api/client";
 import { cn } from "@/lib/utils";
+import { formatFormulaForDisplay } from "@/lib/lesson/formatFormula";
 import {
   normalizeLessonContent,
   type LessonContent,
@@ -40,6 +41,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   const [content] = useState<LessonContent>(() =>
     normalizeLessonContent(initial.content),
   );
+  const isUrdu = content.language === "ur" || preferredLanguage === "ur";
   const [generationId, setGenerationId] = useState<string | undefined>(
     initial.videoGeneration?.generationId,
   );
@@ -107,8 +109,15 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   async function handleFollowUp() {
     followMic.stop();
     const q = followUp.trim();
-    if (!q) return;
-    if (followMode === "video" && credits < config.credits.videoCost) {
+    if (!q) {
+      setError("Type a follow-up question before sending.");
+      return;
+    }
+    if (
+      VIDEO_ENABLED &&
+      followMode === "video" &&
+      credits < config.credits.videoCost
+    ) {
       setError(
         `You need ${config.credits.videoCost} credits for a video follow-up.`,
       );
@@ -139,7 +148,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
     content.difficulty !== "beginner";
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8" dir={isUrdu ? "rtl" : "ltr"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-sm text-foreground-muted">
@@ -221,7 +230,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
             <ul className="space-y-2">
               {content.relevantFormulas.map((formula) => (
                 <li key={formula}>
-                  <TeacherMarkdown content={`$$${formula}$$`} />
+                  <TeacherMarkdown content={formatFormulaForDisplay(formula)} />
                 </li>
               ))}
             </ul>
@@ -257,34 +266,36 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
         />
       ) : null}
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle>Video lesson</CardTitle>
-          {!generationId && !videoUrl ? (
-            <Button
-              type="button"
-              onClick={() => setConfirmOpen(true)}
-              disabled={credits < config.credits.videoCost}
-            >
-              <Video className="h-4 w-4" aria-hidden />
-              Generate video ({config.credits.videoCost} credits)
-            </Button>
-          ) : null}
-        </CardHeader>
-        <CardContent>
-          {generationId || videoUrl ? (
-            <VideoPlayer
-              generationId={generationId ?? ""}
-              initialUrl={videoUrl}
-            />
-          ) : (
-            <p className="text-sm text-foreground-muted">
-              Turn this lesson into a narrated whiteboard-style video when you
-              are ready.
-            </p>
-          )}
-        </CardContent>
-      </Card>
+      {VIDEO_ENABLED ? (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+            <CardTitle>Video lesson</CardTitle>
+            {!generationId && !videoUrl ? (
+              <Button
+                type="button"
+                onClick={() => setConfirmOpen(true)}
+                disabled={credits < config.credits.videoCost}
+              >
+                <Video className="h-4 w-4" aria-hidden />
+                Generate video ({config.credits.videoCost} credits)
+              </Button>
+            ) : null}
+          </CardHeader>
+          <CardContent>
+            {generationId || videoUrl ? (
+              <VideoPlayer
+                generationId={generationId ?? ""}
+                initialUrl={videoUrl}
+              />
+            ) : (
+              <p className="text-sm text-foreground-muted">
+                Turn this lesson into a narrated whiteboard-style video when you
+                are ready.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>
@@ -321,46 +332,49 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
               <p className="mt-2 text-xs text-amber-700">{followMic.error}</p>
             ) : null}
           </div>
-          <div
-            className="flex flex-wrap gap-2"
-            role="group"
-            aria-label="Follow-up answer format"
-          >
-            <button
-              type="button"
-              onClick={() => setFollowMode("written")}
-              className={cn(
-                "rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors",
-                followMode === "written"
-                  ? "border-primary bg-primary-soft text-primary"
-                  : "border-border bg-background hover:border-primary/40",
-              )}
+          {VIDEO_ENABLED ? (
+            <div
+              className="flex flex-wrap gap-2"
+              role="group"
+              aria-label="Follow-up answer format"
             >
-              Written (Free)
-            </button>
-            <button
-              type="button"
-              onClick={() => setFollowMode("video")}
-              className={cn(
-                "rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors",
-                followMode === "video"
-                  ? "border-primary bg-primary-soft text-primary"
-                  : "border-border bg-background hover:border-primary/40",
-              )}
-            >
-              Video ({config.credits.videoCost} credits)
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setFollowMode("written")}
+                className={cn(
+                  "rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors",
+                  followMode === "written"
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-border bg-background hover:border-primary/40",
+                )}
+              >
+                Written (Free)
+              </button>
+              <button
+                type="button"
+                onClick={() => setFollowMode("video")}
+                className={cn(
+                  "rounded-xl border px-3 py-1.5 text-sm font-medium transition-colors",
+                  followMode === "video"
+                    ? "border-primary bg-primary-soft text-primary"
+                    : "border-border bg-background hover:border-primary/40",
+                )}
+              >
+                Video ({config.credits.videoCost} credits)
+              </button>
+            </div>
+          ) : null}
           <Button
             type="button"
-            onClick={handleFollowUp}
+            onClick={() => void handleFollowUp()}
             loading={followLoading}
             disabled={
-              !followUp.trim() ||
-              (followMode === "video" && credits < config.credits.videoCost)
+              VIDEO_ENABLED &&
+              followMode === "video" &&
+              credits < config.credits.videoCost
             }
           >
-            {followMode === "video"
+            {VIDEO_ENABLED && followMode === "video"
               ? "Send follow-up as video"
               : "Send written follow-up"}
           </Button>

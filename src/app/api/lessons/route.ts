@@ -36,14 +36,19 @@ function detectMime(buffer: Buffer, declared?: string | null): string | null {
 export async function GET(request: Request) {
   try {
     const token = await verifyBearerToken(request);
+    // Avoid composite-index requirement: filter then sort in memory.
     const snap = await getAdminDb()
       .collection("lessons")
       .where("userId", "==", token.uid)
-      .orderBy("createdAt", "desc")
-      .limit(30)
+      .limit(50)
       .get();
 
-    const lessons = snap.docs.map((doc) => doc.data());
+    const lessons = snap.docs
+      .map((doc) => doc.data())
+      .sort((a, b) =>
+        String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")),
+      )
+      .slice(0, 30);
     return NextResponse.json({ lessons });
   } catch (error) {
     if (error instanceof AuthError) {

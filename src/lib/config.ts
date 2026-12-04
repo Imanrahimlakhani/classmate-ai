@@ -46,6 +46,8 @@ export const config = {
   },
   video: {
     maxDurationSec: 90,
+    /** Hide unreliable video generation during live judging demos. */
+    enabled: false,
   },
 } as const;
 
@@ -57,6 +59,7 @@ export const REGISTRATION_BONUS = config.credits.registrationBonus;
 export const VIDEO_CREDIT_COST = config.credits.videoCost;
 export const MAX_TOOL_ITERATIONS = 8;
 export const MAX_VIDEO_DURATION_SEC = config.video.maxDurationSec;
+export const VIDEO_ENABLED = config.video.enabled;
 export const ALLOWED_IMAGE_MIME_TYPES = [
   "image/jpeg",
   "image/png",

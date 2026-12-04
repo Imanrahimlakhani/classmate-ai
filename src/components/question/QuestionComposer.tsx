@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Camera, FileUp, RefreshCw, ScanLine, Send } from "lucide-react";
-import { config } from "@/lib/config";
+import { VIDEO_ENABLED, config } from "@/lib/config";
 import {
   createLessonStreaming,
   scanWorksheet,
@@ -16,6 +17,7 @@ import {
   reduceAgentSteps,
 } from "@/components/lesson/AgentProcessPanel";
 import type { AgentStepState } from "@/lib/agent/progress";
+import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
@@ -29,8 +31,18 @@ const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 type Lang = "en" | "ur";
 
+type LessonPreview = {
+  lessonId: string;
+  subject: string;
+  topic: string;
+  extractedQuestion: string;
+  sections: Array<{ heading: string; body: string }>;
+  finalAnswer: string;
+};
+
 export interface QuestionComposerProps {
   className?: string;
+  onLessonCreated?: (lessonId: string) => void;
 }
 
 function dataUrlToBase64(dataUrl: string): string {
@@ -47,10 +59,14 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-export function QuestionComposer({ className }: QuestionComposerProps) {
+export function QuestionComposer({
+  className,
+  onLessonCreated,
+}: QuestionComposerProps) {
   const router = useRouter();
   const { preferredLanguage, setPreferredLanguageLocal, credits } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
 
   const [question, setQuestion] = useState("");
   const [mode, setMode] = useState<DeliveryMode>("written");
@@ -59,6 +75,13 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
   useEffect(() => {
     setLanguage(preferredLanguage);
   }, [preferredLanguage]);
+
+  useEffect(() => {
+    if (!VIDEO_ENABLED && mode === "video") {
+      setMode("written");
+    }
+  }, [mode]);
+
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageMime, setImageMime] = useState<string | null>(null);
   const [inputType, setInputType] = useState<"TEXT" | "CAMERA" | "UPLOAD">(
@@ -70,6 +93,7 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
   const [error, setError] = useState<string | null>(null);
   const [agentSteps, setAgentSteps] = useState<AgentStepState[] | null>(null);
   const [agentStatus, setAgentStatus] = useState<string | null>(null);
+  const [preview, setPreview] = useState<LessonPreview | null>(null);
 
   const mic = useSpeechDictation({
     lang: language,
@@ -118,16 +142,17 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
     mic.stop();
     const trimmed = question.trim();
     if (!trimmed && !imagePreview) {
-      setError("Add a question or attach an image.");
+      setError("Add a question or attach an image first.");
       return;
     }
-    if (mode === "video" && credits < config.credits.videoCost) {
+    if (VIDEO_ENABLED && mode === "video" && credits < config.credits.videoCost) {
       setError(
         `Video mode needs ${config.credits.videoCost} credits. You have ${credits}.`,
       );
       return;
     }
     setError(null);
+    setPreview(null);
     setSubmitting(true);
     setAgentSteps(createInitialAgentSteps());
     setAgentStatus("ClassMate AI agent is working…");
@@ -135,7 +160,7 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
       const { lessonId } = await createLessonStreaming(
         {
           question: trimmed || "See attached image",
-          explanationMode: mode,
+          explanationMode: VIDEO_ENABLED ? mode : "written",
           language,
           inputType: imagePreview ? inputType : "TEXT",
           imageBase64: imagePreview ? dataUrlToBase64(imagePreview) : undefined,
@@ -152,11 +177,28 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
             );
             return;
           }
+          if (event.type === "lesson") {
+            setPreview({
+              lessonId: event.lessonId,
+              ...event.preview,
+            });
+            setAgentStatus("Explanation ready — opening full lesson…");
+            requestAnimationFrame(() => {
+              previewRef.current?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              });
+            });
+            return;
+          }
           if (event.type === "complete") {
             setAgentStatus("Lesson ready — opening…");
           }
         },
       );
+      onLessonCreated?.(lessonId);
+      // Brief beat so judges see streamed content before navigation.
+      await new Promise((r) => setTimeout(r, 700));
       router.push(`/lesson/${lessonId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start lesson.");
@@ -206,6 +248,7 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
           placeholder="What are you struggling to understand today? Type or tap the mic."
           className="min-h-[140px] text-base pr-12"
           aria-label="Your question"
+          dir={language === "ur" ? "rtl" : "ltr"}
         />
         <div className="absolute right-3 top-3">
           <MicDictateButton
@@ -282,33 +325,45 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
           onChange={handleFile}
         />
 
-        <div
-          className="ml-auto flex rounded-xl border border-border p-0.5 bg-background"
-          role="group"
-          aria-label="Explanation mode"
-        >
-          <button
-            type="button"
-            className={cn(
-              "rounded-lg px-3 py-1.5 text-sm font-medium",
-              mode === "written" && "bg-surface shadow-sm text-foreground",
-            )}
-            onClick={() => setMode("written")}
+        {VIDEO_ENABLED ? (
+          <div
+            className="ml-auto flex rounded-xl border border-border p-0.5 bg-background"
+            role="group"
+            aria-label="Explanation mode"
           >
-            Written <span className="text-foreground-muted">(Free)</span>
-          </button>
-          <button
-            type="button"
-            className={cn(
-              "rounded-lg px-3 py-1.5 text-sm font-medium",
-              mode === "video" && "bg-surface shadow-sm text-foreground",
-            )}
-            onClick={() => setMode("video")}
-          >
-            Video ({config.credits.videoCost} credits)
-          </button>
-        </div>
+            <button
+              type="button"
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-sm font-medium",
+                mode === "written" && "bg-surface shadow-sm text-foreground",
+              )}
+              onClick={() => setMode("written")}
+            >
+              Written <span className="text-foreground-muted">(Free)</span>
+            </button>
+            <button
+              type="button"
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-sm font-medium",
+                mode === "video" && "bg-surface shadow-sm text-foreground",
+              )}
+              onClick={() => setMode("video")}
+            >
+              Video ({config.credits.videoCost} credits)
+            </button>
+          </div>
+        ) : (
+          <p className="ml-auto text-xs text-foreground-muted">
+            Written explanations (free)
+          </p>
+        )}
       </div>
+
+      {error ? (
+        <p className="text-sm text-red-600" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button
@@ -340,7 +395,7 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
           ) : null}
           <Button
             type="button"
-            onClick={handleSubmit}
+            onClick={() => void handleSubmit()}
             loading={submitting}
             disabled={scanning}
             aria-label="Send question"
@@ -367,10 +422,48 @@ export function QuestionComposer({ className }: QuestionComposerProps) {
         />
       ) : null}
 
-      {error && !agentSteps ? (
-        <p className="text-sm text-red-600" role="alert">
-          {error}
-        </p>
+      {preview ? (
+        <div
+          ref={previewRef}
+          className="rounded-2xl border border-border bg-surface p-5 space-y-4"
+          dir={language === "ur" ? "rtl" : "ltr"}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
+                Live explanation
+              </p>
+              <h3 className="font-display text-lg font-semibold mt-1">
+                {preview.topic || preview.subject}
+              </h3>
+              <p className="text-sm text-foreground-muted mt-1">
+                {preview.extractedQuestion}
+              </p>
+            </div>
+            <Link
+              href={`/lesson/${preview.lessonId}`}
+              className="text-sm font-medium text-primary hover:underline"
+            >
+              Open full lesson
+            </Link>
+          </div>
+          {preview.sections.map((section) => (
+            <div key={section.heading}>
+              <h4 className="font-display font-semibold mb-1">
+                {section.heading}
+              </h4>
+              <TeacherMarkdown content={section.body} />
+            </div>
+          ))}
+          {preview.finalAnswer ? (
+            <div className="rounded-xl bg-primary-soft border border-blue-100 px-4 py-3">
+              <p className="text-sm font-medium text-primary mb-1">
+                Final answers
+              </p>
+              <TeacherMarkdown content={preview.finalAnswer} />
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       <CameraCapture

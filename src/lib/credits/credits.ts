@@ -53,9 +53,20 @@ export async function ensureUserWithBonus(
 
     if (snap.exists) {
       const data = snap.data()!;
+      const incomingName = input.displayName?.trim() || null;
+      const existingName =
+        typeof data.displayName === "string" ? data.displayName.trim() : "";
+      const preferIncoming =
+        incomingName &&
+        !incomingName.includes("@") &&
+        (!existingName || existingName.includes("@"));
       const updates: Record<string, unknown> = {
         email: input.email || data.email,
-        displayName: input.displayName ?? data.displayName,
+        displayName: preferIncoming
+          ? incomingName
+          : incomingName && !incomingName.includes("@")
+            ? incomingName
+            : existingName || incomingName || input.email.split("@")[0],
         photoURL: input.photoURL ?? data.photoURL,
         updatedAt: nowIso,
       };

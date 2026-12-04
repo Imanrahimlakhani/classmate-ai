@@ -180,10 +180,16 @@ function normalizeLesson(
   };
 }
 
-export async function ensureUser(): Promise<UserProfile> {
+export async function ensureUser(profile?: {
+  displayName?: string | null;
+  photoURL?: string | null;
+}): Promise<UserProfile> {
   const res = await apiFetch<{ profile: UserProfile }>("/api/auth/ensure-user", {
     method: "POST",
-    body: JSON.stringify({}),
+    body: JSON.stringify({
+      displayName: profile?.displayName ?? undefined,
+      photoURL: profile?.photoURL ?? undefined,
+    }),
   });
   return res.profile;
 }
@@ -198,7 +204,9 @@ export async function createLesson(
   return { lessonId: res.lesson.lessonId };
 }
 
-export async function createLessonStreaming(
+const STREAM_TIMEOUT_MS = 120_000;
+
+async function createLessonStreamingOnce(
   payload: CreateLessonPayload,
   onEvent: (event: import("@/lib/agent/progress").AgentProgressEvent) => void,
 ): Promise<{ lessonId: string }> {
@@ -206,62 +214,113 @@ export async function createLessonStreaming(
     "Content-Type": "application/json",
     Accept: "text/event-stream",
   });
-  const res = await fetch("/api/lessons/stream", {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload),
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
 
-  if (!res.ok) {
-    let message = res.statusText || "Request failed";
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) message = data.error;
-    } catch {
-      // ignore
-    }
-    throw new ApiError(message, res.status);
-  }
+  try {
+    const res = await fetch("/api/lessons/stream", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
 
-  if (!res.body) {
-    throw new ApiError("No progress stream from server.", 500);
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let lessonId: string | undefined;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const chunks = buffer.split("\n\n");
-    buffer = chunks.pop() || "";
-    for (const chunk of chunks) {
-      const line = chunk
-        .split("\n")
-        .map((l) => l.trim())
-        .find((l) => l.startsWith("data:"));
-      if (!line) continue;
-      const json = line.replace(/^data:\s?/, "");
+    if (!res.ok) {
+      let message = res.statusText || "Request failed";
       try {
-        const event = JSON.parse(json) as import("@/lib/agent/progress").AgentProgressEvent;
-        onEvent(event);
-        if (event.type === "complete") lessonId = event.lessonId;
-        if (event.type === "error") {
-          throw new ApiError(event.message, 500);
+        const data = (await res.json()) as { error?: string };
+        if (data.error) message = data.error;
+      } catch {
+        // ignore
+      }
+      throw new ApiError(message, res.status);
+    }
+
+    if (!res.body) {
+      throw new ApiError("No progress stream from server.", 500);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let lessonId: string | undefined;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const chunks = buffer.split("\n\n");
+      buffer = chunks.pop() || "";
+      for (const chunk of chunks) {
+        const line = chunk
+          .split("\n")
+          .map((l) => l.trim())
+          .find((l) => l.startsWith("data:"));
+        if (!line) continue;
+        const json = line.replace(/^data:\s?/, "");
+        try {
+          const event = JSON.parse(
+            json,
+          ) as import("@/lib/agent/progress").AgentProgressEvent;
+          onEvent(event);
+          if (event.type === "lesson" || event.type === "complete") {
+            lessonId = event.lessonId;
+          }
+          if (event.type === "error") {
+            throw new ApiError(event.message, 500);
+          }
+        } catch (err) {
+          if (err instanceof ApiError) throw err;
         }
-      } catch (err) {
-        if (err instanceof ApiError) throw err;
       }
     }
-  }
 
-  if (!lessonId) {
-    throw new ApiError("Lesson stream ended without a result.", 500);
+    if (!lessonId) {
+      throw new ApiError("Lesson stream ended without a result.", 500);
+    }
+    return { lessonId };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new ApiError(
+        "Lesson took too long. Retrying automatically…",
+        408,
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
   }
-  return { lessonId };
+}
+
+export async function createLessonStreaming(
+  payload: CreateLessonPayload,
+  onEvent: (event: import("@/lib/agent/progress").AgentProgressEvent) => void,
+): Promise<{ lessonId: string }> {
+  const maxAttempts = 2;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      if (attempt > 1) {
+        onEvent({
+          type: "status",
+          message: `Retrying lesson generation (attempt ${attempt}/${maxAttempts})…`,
+        });
+      }
+      return await createLessonStreamingOnce(payload, onEvent);
+    } catch (err) {
+      lastError = err;
+      const retryable =
+        err instanceof ApiError &&
+        (err.status === 408 ||
+          err.status === 429 ||
+          err.status >= 500 ||
+          /without a result|too long|busy|exhausted/i.test(err.message));
+      if (!retryable || attempt === maxAttempts) break;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new ApiError("Failed to generate lesson.", 500);
 }
 
 export type WorksheetSummary = {
@@ -328,16 +387,21 @@ export async function solveWorksheetQuestion(payload: {
 export async function listLessons(): Promise<{ lessons: LessonSummary[] }> {
   const res = await apiFetch<{ lessons: StoredLesson[] }>("/api/lessons");
   return {
-    lessons: (res.lessons ?? []).map((lesson) => ({
-      lessonId: lesson.lessonId,
-      createdAt: lesson.createdAt,
-      updatedAt: lesson.updatedAt,
-      originalQuestion: lesson.originalQuestion,
-      subject: lesson.subject,
-      topic: lesson.topic,
-      difficulty: lesson.difficulty,
-      language: lesson.language,
-    })),
+    lessons: (res.lessons ?? [])
+      .filter((lesson) => Boolean(lesson.lessonId))
+      .map((lesson) => ({
+        lessonId: lesson.lessonId,
+        createdAt: lesson.createdAt,
+        updatedAt: lesson.updatedAt,
+        originalQuestion:
+          lesson.originalQuestion ||
+          lesson.extractedQuestion ||
+          "Untitled lesson",
+        subject: lesson.subject || "General",
+        topic: lesson.topic || "Lesson",
+        difficulty: lesson.difficulty || "medium",
+        language: lesson.language,
+      })),
   };
 }
 

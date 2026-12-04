@@ -38,6 +38,17 @@ export type AgentProgressEvent =
       message: string;
     }
   | {
+      type: "lesson";
+      lessonId: string;
+      preview: {
+        subject: string;
+        topic: string;
+        extractedQuestion: string;
+        sections: Array<{ heading: string; body: string }>;
+        finalAnswer: string;
+      };
+    }
+  | {
       type: "complete";
       lessonId: string;
     }

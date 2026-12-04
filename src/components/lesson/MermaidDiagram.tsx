@@ -1,6 +1,24 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+
+let mermaidReady: Promise<typeof import("mermaid").default> | null = null;
+
+function getMermaid() {
+  if (!mermaidReady) {
+    mermaidReady = import("mermaid").then((mod) => {
+      const mermaid = mod.default;
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        theme: "neutral",
+        fontFamily: "inherit",
+      });
+      return mermaid;
+    });
+  }
+  return mermaidReady;
+}
 
 export function MermaidDiagram({
   source,
@@ -12,20 +30,27 @@ export function MermaidDiagram({
   const reactId = useId().replace(/:/g, "");
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const attemptRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    const attempt = ++attemptRef.current;
+
     async function render() {
       try {
-        const mermaid = (await import("mermaid")).default;
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: "strict",
-          theme: "neutral",
-          fontFamily: "inherit",
+        const mermaid = await getMermaid();
+        const id = `mermaid-${reactId}-${attempt}`;
+        const renderPromise = mermaid.render(id, source.trim());
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          window.setTimeout(
+            () => reject(new Error("Diagram render timed out")),
+            8_000,
+          );
         });
-        const id = `mermaid-${reactId}-${Math.random().toString(36).slice(2, 7)}`;
-        const { svg: rendered } = await mermaid.render(id, source.trim());
+        const { svg: rendered } = await Promise.race([
+          renderPromise,
+          timeoutPromise,
+        ]);
         if (!cancelled) {
           setSvg(rendered);
           setError(null);
@@ -39,6 +64,7 @@ export function MermaidDiagram({
         }
       }
     }
+
     void render();
     return () => {
       cancelled = true;
@@ -66,7 +92,6 @@ export function MermaidDiagram({
       className="overflow-x-auto flex justify-center [&_svg]:max-w-full"
       role="img"
       aria-label={title || "Lesson diagram"}
-      // Mermaid output is sanitized with securityLevel strict
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );

@@ -62,7 +62,11 @@ body {
   outline-offset: 2px;
 }
 
-/* RTL helpers */
+/* RTL / Urdu script */
+[dir="rtl"] {
+  font-family: var(--font-urdu), "Noto Nastaliq Urdu", var(--font-sans);
+}
+
 [dir="rtl"] .rtl\:flip {
   transform: scaleX(-1);
 }

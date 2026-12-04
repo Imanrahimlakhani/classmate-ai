@@ -7,11 +7,21 @@ import {
   chargeVideoCredits,
   getUserCredits,
 } from "@/lib/credits/credits";
+import { VIDEO_ENABLED } from "@/lib/config";
 import { rateLimit } from "@/lib/rate-limit";
 
 
 export async function POST(request: Request) {
   try {
+    if (!VIDEO_ENABLED) {
+      return NextResponse.json(
+        {
+          error:
+            "Video lessons are temporarily unavailable for this demo. Use written mode.",
+        },
+        { status: 503 },
+      );
+    }
     const token = await verifyBearerToken(request);
     const limited = rateLimit(`video:${token.uid}`, 5, 60_000);
     if (!limited.ok) {

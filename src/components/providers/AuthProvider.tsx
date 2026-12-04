@@ -38,6 +38,18 @@ function normalizeLanguage(value?: string | null): PreferredLanguage {
   return value === "ur" ? "ur" : "en";
 }
 
+function isEmailLike(value: string): boolean {
+  return value.includes("@");
+}
+
+function fallbackDisplayName(user: User): string {
+  const fromAuth = user.displayName?.trim();
+  if (fromAuth && !isEmailLike(fromAuth)) return fromAuth;
+  const local = user.email?.split("@")[0]?.trim();
+  if (local) return local;
+  return "Learner";
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -47,13 +59,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const refreshProfile = useCallback(async () => {
-    if (!getClientAuth().currentUser) {
+    const current = getClientAuth().currentUser;
+    if (!current) {
       setProfile(null);
       return;
     }
     try {
       setError(null);
-      const next = await ensureUser();
+      const next = await ensureUser({
+        displayName: fallbackDisplayName(current),
+        photoURL: current.photoURL,
+      });
       setProfile(next);
       setPreferredLanguage(normalizeLanguage(next.preferredLanguage));
     } catch (err) {
@@ -64,6 +80,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    const authTimeout = window.setTimeout(() => {
+      if (!cancelled) setLoading(false);
+    }, 8_000);
+
     const unsubscribe = onAuthStateChanged(getClientAuth(), async (nextUser) => {
       setUser(nextUser);
       if (!nextUser) {
@@ -72,22 +93,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
         return;
       }
-      setLoading(true);
+
+      // Unblock gated pages as soon as Firebase auth resolves.
+      setLoading(false);
+
       try {
         setError(null);
-        const next = await ensureUser();
+        const next = await ensureUser({
+          displayName: fallbackDisplayName(nextUser),
+          photoURL: nextUser.photoURL,
+        });
+        if (cancelled) return;
         setProfile(next);
         setPreferredLanguage(normalizeLanguage(next.preferredLanguage));
       } catch (err) {
+        if (cancelled) return;
         const message =
           err instanceof Error ? err.message : "Could not load your profile";
         setError(message);
-        setProfile(null);
-      } finally {
-        setLoading(false);
+        setProfile({
+          uid: nextUser.uid,
+          email: nextUser.email || "",
+          displayName: fallbackDisplayName(nextUser),
+          photoURL: nextUser.photoURL,
+          credits: 0,
+          preferredLanguage: "en",
+          learningLevel: "intermediate",
+          registrationBonusAwarded: false,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
       }
     });
-    return () => unsubscribe();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(authTimeout);
+      unsubscribe();
+    };
   }, []);
 
   const signOut = useCallback(async () => {

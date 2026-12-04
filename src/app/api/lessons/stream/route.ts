@@ -150,6 +150,20 @@ export async function POST(request: Request) {
             lesson.verificationStatus === "NEEDS_CLARIFICATION",
         });
         await getAdminDb().collection("lessons").doc(lessonId).set(document);
+        send({
+          type: "lesson",
+          lessonId,
+          preview: {
+            subject: lesson.subject,
+            topic: lesson.topic,
+            extractedQuestion: lesson.extractedQuestion,
+            sections: (lesson.sections || []).slice(0, 4).map((s) => ({
+              heading: s.heading,
+              body: s.body,
+            })),
+            finalAnswer: lesson.finalAnswer,
+          },
+        });
         send({ type: "complete", lessonId });
       } catch (error) {
         console.error("stream lesson failed", error);

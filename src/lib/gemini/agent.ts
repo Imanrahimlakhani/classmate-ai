@@ -16,6 +16,14 @@ export const SYSTEM_INSTRUCTION = `You are ClassMate AI — a warm, patient scho
 
 Speak like a real teacher, not a textbook and not a chatbot.
 When a student asks for help, explain so they think: "Ohhh, now I understand!"
+Use correct English grammar and articles (say "an amazing", never "a amazing").
+
+LANGUAGE
+- If student language is "en": write student-facing text in clear English.
+- If student language is "ur": write ALL student-facing fields in Urdu script (Arabic/Nastaliq), NOT Roman Urdu.
+  Good: "آئیے اس سوال کو قدم بہ قدم حل کرتے ہیں۔"
+  Bad: "Aaiye is sawal ko solve karte hain."
+- headings, sections[].body, finalAnswer, checkQuestion.prompt, visualAids captions must follow this.
 
 TEACHING STYLE
 - Use simple, natural language matching the question's level.
@@ -310,12 +318,24 @@ export async function runTeachingAgent(input: {
     });
   }
 
+  const urduRule =
+    input.language === "ur"
+      ? `
+LANGUAGE REQUIREMENT (critical): language=ur.
+Write EVERY student-facing string in Urdu script (نستعلیق / Arabic script).
+Never use Roman Urdu transliteration (no "Aaiye", "yeh sawal", "solve karte hain").
+Example tone: "آئیے اس سوال کو قدم بہ قدم سمجھتے ہیں۔"
+`
+      : `
+LANGUAGE REQUIREMENT: language=en. Write clear English with correct articles (an amazing, not a amazing).
+`;
+
   userParts.push({
     text: `Student language: ${input.language}
 Preferred learning level hint (may be empty): ${input.learningLevel || "infer from question"}
 Input type: ${input.inputType}
 Preferred explanation mode: ${input.explanationMode}
-
+${urduRule}
 Student question / caption:
 ${input.question || "(see attached image)"}
 
@@ -326,12 +346,14 @@ Write like a friendly school teacher:
 - Natural sections (especially for multi-part questions)
 - Few redundant steps
 - No textbook filler
+- Put chemistry/math equations in KaTeX ($...$ or $$...$$). In relevantFormulas use KaTeX-ready strings (e.g. $$6CO_2+6H_2O \\rightarrow C_6H_{12}O_6+6O_2$$), never raw "6CO2+6H2O->..."
 - finalAnswer should be clean Markdown (real newlines, not \\n characters)
 - teachingLevel MUST be exactly one of: primary | middle | high | university
 - videoScenes[].type MUST be exactly one of: INTRO | QUESTION | CONCEPT | FORMULA | SOLUTION_STEP | DIAGRAM | SUMMARY | ENDING
 - Always include checkQuestion (prompt + expectedAnswer + conceptFocus) so we can test understanding after teaching
 - practiceQuestion should match checkQuestion.prompt
 - Always include visualAids (1–3) with Mermaid or simple SVG so the written lesson has diagrams, not only text
+- Prefer short, valid Mermaid (flowchart TD) diagrams that render quickly
 
 Then return ONLY the structured lesson JSON.`,
   });

@@ -50,6 +50,21 @@ export default function DashboardPage() {
   }, [loadLessons]);
 
   useEffect(() => {
+    function onFocus() {
+      void loadLessons();
+    }
+    function onVisibility() {
+      if (document.visibilityState === "visible") onFocus();
+    }
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [loadLessons]);
+
+  useEffect(() => {
     function onDocClick(e: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
@@ -59,11 +74,15 @@ export default function DashboardPage() {
     return () => document.removeEventListener("click", onDocClick);
   }, []);
 
+  const nameCandidates = [
+    profile?.displayName,
+    user?.displayName,
+    user?.email?.split("@")[0],
+  ];
   const name =
-    profile?.displayName?.trim() ||
-    user?.displayName?.trim() ||
-    user?.email?.split("@")[0] ||
-    "Learner";
+    nameCandidates
+      .map((v) => v?.trim())
+      .find((v) => v && !v.includes("@")) || "Learner";
 
   return (
     <AuthGate>
@@ -124,7 +143,7 @@ export default function DashboardPage() {
             </p>
             <Card className="mt-6">
               <CardContent className="pt-6">
-                <QuestionComposer />
+                <QuestionComposer onLessonCreated={() => void loadLessons()} />
               </CardContent>
             </Card>
           </section>
