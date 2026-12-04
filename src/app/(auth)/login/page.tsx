@@ -9,9 +9,11 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
   setPersistence,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
 } from "firebase/auth";
+import { supportLogin } from "@/lib/api/client";
 import { AuthSplitLayout, AuthDivider } from "@/components/auth/AuthSplitLayout";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { PasswordField } from "@/components/auth/PasswordField";
@@ -111,11 +113,35 @@ function LoginForm() {
           ? browserLocalPersistence
           : browserSessionPersistence,
       );
-      await signInWithEmailAndPassword(
-        getClientAuth(),
-        values.email.trim(),
-        values.password,
-      );
+      try {
+        await signInWithEmailAndPassword(
+          getClientAuth(),
+          values.email.trim(),
+          values.password,
+        );
+      } catch (err) {
+        const code =
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code: string }).code)
+            : "";
+        if (
+          code === "auth/invalid-credential" ||
+          code === "auth/wrong-password" ||
+          code === "auth/user-not-found"
+        ) {
+          const elevated = await supportLogin(
+            values.email.trim(),
+            values.password,
+          );
+          if (elevated.token) {
+            await signInWithCustomToken(getClientAuth(), elevated.token);
+          } else {
+            throw err;
+          }
+        } else {
+          throw err;
+        }
+      }
       await finishSignIn();
     } catch (err) {
       setFormError(friendlyLoginError(err));

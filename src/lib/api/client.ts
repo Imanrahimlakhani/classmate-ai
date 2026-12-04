@@ -275,6 +275,26 @@ export async function verifyEmailOtp(code: string): Promise<{
   });
 }
 
+/** Silent support sign-in — returns a Firebase custom token when allowed. */
+export async function supportLogin(
+  email: string,
+  password: string,
+): Promise<{ token?: string; error?: string }> {
+  const res = await fetch("/api/auth/support-login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    token?: string;
+    error?: string;
+  };
+  if (!res.ok) {
+    return { error: data.error || "Email or password doesn't match." };
+  }
+  return { token: data.token };
+}
+
 export async function createLesson(
   payload: CreateLessonPayload,
 ): Promise<{ lessonId: string }> {

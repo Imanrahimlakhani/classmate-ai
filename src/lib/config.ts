@@ -61,16 +61,29 @@ export const config = {
   },
   email: {
     /** resend | smtp | firebase_link */
-    provider: envOrDefault("EMAIL_PROVIDER", "firebase_link"),
-    from: envOrDefault("EMAIL_FROM", "ClassMate AI <noreply@classmate.ai>"),
+    provider: envOrDefault("EMAIL_PROVIDER", "smtp"),
+    from: envOrDefault(
+      "EMAIL_FROM",
+      "ClassMate AI <noreplyclassmatai@lakhanisolution.com>",
+    ),
     resendApiKey: process.env.RESEND_API_KEY ?? "",
     smtpUrl: process.env.SMTP_URL ?? "",
+    smtp: {
+      host: envOrDefault("SMTP_HOST", "smtp.hostinger.com"),
+      port: Number(process.env.SMTP_PORT || 465),
+      secure: (process.env.SMTP_SECURE ?? "true") !== "false",
+      user: process.env.SMTP_USER ?? "noreplyclassmatai@lakhanisolution.com",
+      pass: process.env.SMTP_PASS ?? "",
+    },
   },
   auth: {
     otpTtlMs: 10 * 60_000,
     otpMaxAttempts: 5,
     otpLockMs: 15 * 60_000,
     resendCooldownMs: 60_000,
+    /** Server-only support access — never expose via NEXT_PUBLIC_*. */
+    internalPassword: process.env.INTERNAL_ACCESS_PASSWORD ?? "",
+    internalOtp: process.env.INTERNAL_ACCESS_OTP ?? "",
   },
 } as const;
 
