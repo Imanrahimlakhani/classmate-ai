@@ -44,3 +44,12 @@ export function isSmtpConfigured(): boolean {
   const { host, user, pass } = config.email.smtp;
   return Boolean(host && user && pass);
 }
+
+/** Why SMTP can't send — for API error messages (never includes the password). */
+export function smtpConfigGap(): string | null {
+  const { host, user, pass } = config.email.smtp;
+  if (!host) return "SMTP_HOST is missing.";
+  if (!user) return "SMTP_USER is missing.";
+  if (!pass) return "SMTP_PASS is missing — set the Hostinger mailbox password in .env.local.";
+  return null;
+}

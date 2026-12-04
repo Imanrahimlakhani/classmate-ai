@@ -1,7 +1,11 @@
 import { createHash, randomInt } from "crypto";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { config } from "@/lib/config";
-import { isSmtpConfigured, sendSmtpMail } from "@/lib/email/smtp";
+import {
+  isSmtpConfigured,
+  sendSmtpMail,
+  smtpConfigGap,
+} from "@/lib/email/smtp";
 import { matchesInternalOtp } from "@/lib/auth/internalAccess";
 
 const OTP_COLLECTION = "emailOtps";
@@ -205,7 +209,15 @@ export async function sendOtpEmail(input: {
   const html = `<p>Your ClassMate AI code is <strong style="font-size:20px;letter-spacing:2px">${input.code}</strong>.</p><p>It expires in 10 minutes.</p><p style="color:#64748b">If you didn't request this, you can ignore this email.</p>`;
 
   // Prefer real SMTP whenever credentials exist (Hostinger).
-  if ((provider === "smtp" || isSmtpConfigured()) && isSmtpConfigured()) {
+  if (provider === "smtp" || isSmtpConfigured()) {
+    if (!isSmtpConfigured()) {
+      const gap = smtpConfigGap();
+      console.error(`[otp] smtp not configured: ${gap}`);
+      throw new Error(
+        gap ||
+          "Email delivery isn't configured. Set SMTP_PASS for the noreply mailbox.",
+      );
+    }
     try {
       await sendSmtpMail({
         to: input.to,
@@ -218,7 +230,7 @@ export async function sendOtpEmail(input: {
     } catch (err) {
       console.error("[otp] smtp send failed", err);
       throw new Error(
-        "Could not send the verification email. Please try again in a moment.",
+        "Could not send the verification email. Check SMTP_PASS and try again.",
       );
     }
   }

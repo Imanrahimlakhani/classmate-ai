@@ -21,14 +21,12 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-[1200px] items-center justify-between px-4 py-4 sm:px-6">
           <Logo />
           <nav className="flex items-center gap-2 sm:gap-3" aria-label="Account">
-            <Link href="/login">
-              <Button variant="ghost" size="sm">
-                Log in
-              </Button>
-            </Link>
-            <Link href="/signup">
-              <Button size="sm">Start free</Button>
-            </Link>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/login">Log in</Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link href="/signup">Start free</Link>
+            </Button>
           </nav>
         </div>
       </header>
@@ -56,14 +54,12 @@ export default function LandingPage() {
               guides you — from Class 1 to university.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link href="/signup">
-                <Button size="lg">Start free</Button>
-              </Link>
-              <a href="#how">
-                <Button size="lg" variant="secondary">
-                  See how it works
-                </Button>
-              </a>
+              <Button asChild size="lg">
+                <Link href="/signup">Start free</Link>
+              </Button>
+              <Button asChild size="lg" variant="secondary">
+                <a href="#how">See how it works</a>
+              </Button>
             </div>
           </motion.div>
 
@@ -196,9 +192,9 @@ export default function LandingPage() {
           ))}
         </div>
         <div className="mt-10 text-center">
-          <Link href="/signup">
-            <Button size="lg">Start free</Button>
-          </Link>
+          <Button asChild size="lg">
+            <Link href="/signup">Start free</Link>
+          </Button>
         </div>
       </section>
 

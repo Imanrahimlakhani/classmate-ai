@@ -209,8 +209,22 @@ function isRetryableModelError(err: unknown): boolean {
   );
 }
 
+function isVertexPermissionDenied(status: unknown, message: string): boolean {
+  // Only real Vertex/IAM 403s — never timeouts, network blips, or auth UX copy.
+  if (Number(status) !== 403) return false;
+  if (/timeout|deadline|aborted|ETIMEDOUT|ECONNRESET|fetch failed/i.test(message)) {
+    return false;
+  }
+  return /PERMISSION_DENIED|permission.?denied|caller does not have permission|ACCESS_TOKEN_SCOPE|aiplatform\.googleapis|Vertex AI API has not been used|requires billing to be enabled|billing/i.test(
+    message,
+  );
+}
+
 export function friendlyAiError(err: unknown): string {
   const { status, message } = extractModelError(err);
+  if (/timeout|deadline|aborted|ETIMEDOUT|took too long/i.test(message)) {
+    return "That took too long. Tap Retry — your question is saved.";
+  }
   if (
     Number(status) === 404 ||
     /not found|publisher model/i.test(message)
@@ -220,10 +234,10 @@ export function friendlyAiError(err: unknown): string {
   if (Number(status) === 429 || /resource_exhausted|quota/i.test(message)) {
     return "We're a bit busy right now. Wait a few seconds and Retry.";
   }
-  if (/timeout|deadline|aborted/i.test(message)) {
-    return "That took too long. Tap Retry — your question is saved.";
+  if (Number(status) === 403 && /billing|enable billing/i.test(message)) {
+    return "Google Cloud billing is off for this project, so Vertex AI can't run. Open billing or set GEMINI_API_KEY, then Retry.";
   }
-  if (Number(status) === 403 || /permission|unauth/i.test(message)) {
+  if (isVertexPermissionDenied(status, message)) {
     return "AI access isn't configured for this project. Ask your admin to enable Vertex AI.";
   }
   if (message.trim().startsWith("{") || message.includes('"error"')) {

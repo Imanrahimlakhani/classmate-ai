@@ -1,22 +1,35 @@
 "use client";
 
-import { TeacherPrepStage } from "@/components/teacher/TeacherPrepStage";
+import { Loader2 } from "lucide-react";
+import { TeacherMark } from "@/components/brand/TeacherMark";
 
-/** Session / gate loader — always the ClassMate prep stage, never grey bars. */
+/**
+ * Lightweight page/auth transition loader.
+ * Heavy TeacherPrepStage is reserved for actual lesson generation — not route switches.
+ */
 export function AuthLoadingSkeleton({
-  label = "Loading your session",
+  label = "Loading…",
 }: {
   label?: string;
 }) {
   return (
-    <div className="mx-auto w-full max-w-2xl px-4 py-10">
-      <TeacherPrepStage
-        phase="understanding"
-        progressPct={28}
-        progressLabel={label}
-        language="en"
-        subject="ClassMate AI"
-      />
+    <div
+      className="flex min-h-[50vh] flex-col items-center justify-center gap-4 px-4"
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+    >
+      <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface/90 px-5 py-4 shadow-sm">
+        <TeacherMark size={36} />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">ClassMate AI</p>
+          <p className="text-xs text-foreground-muted">{label}</p>
+        </div>
+        <Loader2
+          className="h-4 w-4 shrink-0 animate-spin text-primary"
+          aria-hidden
+        />
+      </div>
     </div>
   );
 }

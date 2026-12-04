@@ -59,6 +59,17 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     ref,
   ) => {
     const Comp = asChild ? Slot : "button";
+    // Slot requires exactly one child — never inject the spinner beside a Link.
+    const content = asChild ? (
+      children
+    ) : (
+      <>
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        ) : null}
+        {children}
+      </>
+    );
     return (
       <Comp
         ref={ref}
@@ -67,10 +78,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         aria-busy={loading || undefined}
         {...props}
       >
-        {loading ? (
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-        ) : null}
-        {children}
+        {content}
       </Comp>
     );
   },
