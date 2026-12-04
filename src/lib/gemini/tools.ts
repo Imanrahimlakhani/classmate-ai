@@ -80,13 +80,25 @@ export function calculator(expression: string): {
     trimmed = scrubbed;
   }
 
-  const normalized = trimmed.replace(/\^/g, "**");
+  // mathjs treats ^ as power; ** is invalid ("Value expected"). Keep ^.
+  const normalized = trimmed
+    .replace(/\*\*/g, "^")
+    .replace(/(\d)\s*\^\s*/g, "$1^");
   let result: number | string | bigint;
   try {
     result = evaluate(normalized) as number | string | bigint;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Invalid expression";
-    throw new Error(`Calculator could not evaluate "${trimmed}": ${msg}`);
+    // Fallback: pow() for any remaining power-like forms
+    try {
+      const powForm = normalized.replace(
+        /(\d+(?:\.\d+)?)\s*\^\s*(\d+(?:\.\d+)?)/g,
+        "pow($1,$2)",
+      );
+      result = evaluate(powForm) as number | string | bigint;
+    } catch {
+      const msg = err instanceof Error ? err.message : "Invalid expression";
+      throw new Error(`Calculator could not evaluate "${trimmed}": ${msg}`);
+    }
   }
 
   if (typeof result === "number") {

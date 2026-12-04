@@ -139,7 +139,7 @@ export function VisualLessonHost({
         if (cancelled) return;
         setStatus(res.status);
         onStatusChange?.(res.status);
-        if (Date.now() - startedAt > 60_000) setSlow(true);
+        if (Date.now() - startedAt > 45_000) setSlow(true);
 
         const canPlayPartial =
           Boolean(res.visualPlan) &&

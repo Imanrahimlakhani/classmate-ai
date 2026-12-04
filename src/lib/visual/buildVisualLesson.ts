@@ -62,7 +62,20 @@ export async function buildVisualLesson(input: {
     }
   };
 
+  const jobId = input.generationId;
+  const phaseStart = (phase: string) => {
+    const t = Date.now();
+    console.info(`[visual:build] START phase=${phase} jobId=${jobId}`);
+    return t;
+  };
+  const phaseEnd = (phase: string, t0: number, extra = "") => {
+    console.info(
+      `[visual:build] END phase=${phase} jobId=${jobId} ms=${Date.now() - t0}${extra ? ` ${extra}` : ""}`,
+    );
+  };
+
   try {
+    let t0 = phaseStart("PLANNING");
     await input.onPhase?.("PLANNING");
     assertBudget("planning");
     const drafted = await withTimeout(
@@ -70,7 +83,9 @@ export async function buildVisualLesson(input: {
       PLAN_TIMEOUT_MS,
       "Planning scenes",
     );
+    phaseEnd("PLANNING", t0, `scenes=${drafted.scenes.length}`);
 
+    t0 = phaseStart("VERIFYING");
     await input.onPhase?.("VERIFYING");
     assertBudget("verifying");
     const verified = await withTimeout(
@@ -78,7 +93,9 @@ export async function buildVisualLesson(input: {
       45_000,
       "Verifying scenes",
     );
+    phaseEnd("VERIFYING", t0, `scenes=${verified.scenes.length}`);
 
+    t0 = phaseStart("VOICING");
     await input.onPhase?.("VOICING");
     await input.onPhase?.("RECORDING");
     let totalDuration = 0;
@@ -87,6 +104,10 @@ export async function buildVisualLesson(input: {
     for (let i = 0; i < verified.scenes.length; i++) {
       assertBudget(`voicing scene ${i + 1}`);
       const scene = verified.scenes[i]!;
+      const sceneT0 = Date.now();
+      console.info(
+        `[visual:build] VOICE scene=${i + 1}/${verified.scenes.length} jobId=${jobId}`,
+      );
       const audio = await withTimeout(
         synthesizeSpeech(scene.narration, language),
         VOICE_TIMEOUT_MS,
@@ -103,9 +124,12 @@ export async function buildVisualLesson(input: {
         audioStoragePath: gsUri,
         durationSec,
       });
+      console.info(
+        `[visual:build] VOICE ok scene=${i + 1} jobId=${jobId} ms=${Date.now() - sceneT0}`,
+      );
 
-      // Stream first scenes to the player ASAP (target: first frame < 25s).
-      if (input.onPartialPlan && (i === 0 || i === verified.scenes.length - 1)) {
+      // Publish every scene so the player can start as soon as scene 1 is ready.
+      if (input.onPartialPlan) {
         await input.onPartialPlan(
           {
             ...verified,
@@ -116,6 +140,7 @@ export async function buildVisualLesson(input: {
         );
       }
     }
+    phaseEnd("VOICING", t0, `scenes=${scenes.length} durationSec=${totalDuration}`);
 
     await input.onPhase?.("COMPLETED");
     return {
@@ -127,6 +152,7 @@ export async function buildVisualLesson(input: {
       durationSec: totalDuration,
     };
   } catch (err) {
+    console.error(`[visual:build] FAIL jobId=${jobId}`, err);
     throw new Error(friendlyAiError(err));
   }
 }

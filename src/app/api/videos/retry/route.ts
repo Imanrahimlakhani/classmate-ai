@@ -1,11 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { randomUUID } from "crypto";
 import { AuthError, verifyBearerToken } from "@/lib/auth/verify-request";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { VIDEO_ENABLED } from "@/lib/config";
 import { rateLimit } from "@/lib/rate-limit";
+import { runVisualGeneration } from "@/lib/visual/runVisualGeneration";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 /**
  * Free retry for a failed visual lesson — creates a new generation doc
@@ -78,16 +81,23 @@ export async function POST(request: Request) {
         updatedAt: now,
       });
 
-    const origin = new URL(request.url).origin;
-    const workerSecret = process.env.VIDEO_WORKER_SECRET || "dev-secret";
-    void fetch(`${origin}/api/videos/${generationId}/process`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-worker-secret": workerSecret,
-      },
-      body: JSON.stringify({}),
-    }).catch((err) => console.error("Failed to enqueue retry process", err));
+    const job = runVisualGeneration(generationId).catch((err) => {
+      console.error(`[visual] retry job crashed jobId=${generationId}`, err);
+      return { ok: false as const, status: "FAILED", error: String(err) };
+    });
+    after(async () => {
+      console.info(`[visual] after() retry await jobId=${generationId}`);
+      await job;
+    });
+    if (process.env.NODE_ENV !== "production") {
+      console.info(`[visual] DEV await retry jobId=${generationId}`);
+      const result = await job;
+      return NextResponse.json({
+        generationId,
+        status: result.status || "QUEUED",
+        error: "error" in result ? result.error : undefined,
+      });
+    }
 
     return NextResponse.json({ generationId, status: "QUEUED" });
   } catch (error) {

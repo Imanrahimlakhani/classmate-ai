@@ -20,25 +20,62 @@ function greetingLine(name: string): { hello: string; line: string } {
 }
 
 function suggestionChips(profile: ReturnType<typeof useAuth>["profile"]): string[] {
-  const stage = profile?.profile?.stage || profile?.stage;
-  const hard = profile?.profile?.hardSubjects || [];
-  const interests = profile?.profile?.interests || [];
+  const p = profile?.profile;
+  const program = (p?.program || "").toLowerCase();
+  const hard = p?.hardSubjects || [];
+  const interests = p?.interests || [];
   const chips: string[] = [];
-  if (stage === "university" || hard.includes("Data Structures")) {
-    chips.push("Walk me through a linked list insertion");
+
+  const isAccounting =
+    /account|finance|bba|commerce|audit|cma|acca|\bca\b/.test(program) ||
+    hard.some((s) => /account|audit|tax|cost|ledger|partner/i.test(s));
+  const isCs =
+    /computer|software|cs\b|it\b|data science|ai\b/.test(program) ||
+    hard.some((s) => /data structures|programming|algorithm|os\b|database/i.test(s));
+  const isMed = /medic|mbbs|nursing|pharma|anatomy/i.test(program);
+
+  if (isAccounting) {
+    chips.push(
+      "Explain partnership profit sharing with an example",
+      "Walk me through adjusting entries for prepaid expenses",
+      "How do I prepare a simple trial balance?",
+      "Quiz me on debit vs credit",
+    );
+  } else if (isCs) {
+    if (hard.some((s) => /data structures|algorithm/i.test(s))) {
+      chips.push("Walk me through a linked list insertion");
+    }
+    if (hard.some((s) => /programming|code/i.test(s))) {
+      chips.push("Explain recursion with a small example");
+    }
+    chips.push("Help me dry-run this algorithm step by step");
+  } else if (isMed) {
+    chips.push(
+      "Explain the cardiac cycle simply",
+      "Quiz me on basic anatomy terms",
+    );
   }
-  if (hard.some((s) => /calc|limit/i.test(s))) {
+
+  if (hard.some((s) => /calc|limit|math|algebra/i.test(s)) && !isAccounting) {
     chips.push("Explain limits with a graph");
-  }
-  if (hard.some((s) => /organic|chem/i.test(s))) {
-    chips.push("Quiz me on Organic Chemistry naming");
-  }
-  if (hard.includes("Math") || hard.includes("Calculus")) {
     chips.push("Help me with a word problem in Math");
   }
-  if (interests.includes("cricket")) {
+  if (hard.some((s) => /organic|chem/i.test(s)) && !isAccounting) {
+    chips.push("Quiz me on Organic Chemistry naming");
+  }
+  if (interests.some((i) => /cricket/i.test(i))) {
     chips.push("Explain averages using cricket scores");
   }
+
+  // Never inject CS leftovers for non-CS profiles.
+  if (!isCs) {
+    for (let i = chips.length - 1; i >= 0; i--) {
+      if (/linked list|recursion|algorithm|dry-run/i.test(chips[i]!)) {
+        chips.splice(i, 1);
+      }
+    }
+  }
+
   if (chips.length < 4) {
     chips.push(
       "Explain this like I'm new to it",

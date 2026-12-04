@@ -5,14 +5,12 @@
 import { GoogleGenAI } from "@google/genai";
 import { config } from "@/lib/config";
 
-/** Probe / fallback order — health will pick the first that works. */
-export const FALLBACK_MODELS = [
-  "gemini-3.5-flash",
-  "gemini-2.5-flash",
-  "gemini-2.0-flash-001",
-  "gemini-2.0-flash",
-  "gemini-1.5-flash-002",
-] as const;
+/**
+ * Probe / fallback order.
+ * gdp-event-tcbkeb only serves gemini-3.5-flash @ global — keep dead models
+ * out of the hot path so a 429 doesn't cascade into minutes of 404 noise.
+ */
+export const FALLBACK_MODELS = ["gemini-3.5-flash"] as const;
 
 export type GenerateContentParams = {
   model?: string;
@@ -239,6 +237,18 @@ export function friendlyAiError(err: unknown): string {
 /**
  * generateContent with automatic model fallback on 404/429/5xx.
  */
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function isRateLimitError(err: unknown): boolean {
+  const { status, message } = extractModelError(err);
+  return (
+    Number(status) === 429 ||
+    /resource_exhausted|quota|rate.?limit/i.test(message)
+  );
+}
+
 export async function generateWithFallback(
   params: GenerateContentParams,
 ): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
@@ -249,26 +259,44 @@ export async function generateWithFallback(
 
   for (let i = 0; i < chain.length; i++) {
     const model = chain[i]!;
-    try {
-      const result = await ai.models.generateContent({
-        model,
-        contents: params.contents as never,
-        config: params.config as never,
-      });
-      if (i > 0) {
-        console.info(`[ai] OK fallback model=${model} location=${location}`);
-        setWorkingModel(model);
+    // Same-model retries for transient 429s before switching models.
+    const attempts = 3;
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        const result = await ai.models.generateContent({
+          model,
+          contents: params.contents as never,
+          config: params.config as never,
+        });
+        if (i > 0 || attempt > 0) {
+          console.info(
+            `[ai] OK model=${model} location=${location} attempt=${attempt + 1}`,
+          );
+          setWorkingModel(model);
+        }
+        return result;
+      } catch (err) {
+        lastError = err;
+        logModelFailure(model, err, location);
+        if (isRateLimitError(err) && attempt < attempts - 1) {
+          const wait = 1500 * (attempt + 1);
+          console.warn(
+            `[ai] 429 model=${model} — retry in ${wait}ms (attempt ${attempt + 1}/${attempts})`,
+          );
+          await sleep(wait);
+          continue;
+        }
+        break;
       }
-      return result;
-    } catch (err) {
-      lastError = err;
-      logModelFailure(model, err, location);
-      const retry = isRetryableModelError(err) && i < chain.length - 1;
-      if (retry) {
-        console.warn(`[ai] → trying next model ${chain[i + 1]}`);
-      }
-      if (!retry) break;
     }
+
+    const canFallback =
+      isRetryableModelError(lastError) && i < chain.length - 1;
+    if (canFallback) {
+      console.warn(`[ai] → trying next model ${chain[i + 1]}`);
+      continue;
+    }
+    break;
   }
 
   throw new Error(friendlyAiError(lastError));

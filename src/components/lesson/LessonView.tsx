@@ -255,7 +255,7 @@ export function LessonView({
               disabled={credits < config.credits.videoCost}
             >
               <Sparkles className="h-4 w-4" aria-hidden />
-              Generate visual lesson ({config.credits.videoCost} credits)
+              Generate video ({config.credits.videoCost} credits)
             </Button>
           ) : null}
         </CardHeader>

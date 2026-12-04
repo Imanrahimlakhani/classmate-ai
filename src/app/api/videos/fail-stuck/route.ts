@@ -5,7 +5,7 @@ import { refundVideoCredits } from "@/lib/credits/credits";
 
 export const runtime = "nodejs";
 
-const STUCK_MS = 5 * 60 * 1000;
+const STUCK_MS = 60_000;
 const ACTIVE = new Set([
   "QUEUED",
   "PROCESSING",

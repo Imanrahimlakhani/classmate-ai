@@ -1,3 +1,5 @@
+import { readFileSync, existsSync } from "fs";
+import { resolve } from "path";
 import {
   cert,
   getApps,
@@ -30,17 +32,41 @@ function parseServiceAccountFromEnv(): ServiceAccount | null {
   }
 }
 
+function loadServiceAccountFile(): ServiceAccount | null {
+  const candidates = [
+    process.env.FIREBASE_ADMIN_CREDENTIALS_PATH,
+    resolve(process.cwd(), "secrets", "firebase-adminsdk-key.json"),
+  ].filter(Boolean) as string[];
+
+  for (const path of candidates) {
+    if (!existsSync(path)) continue;
+    try {
+      return JSON.parse(readFileSync(path, "utf8")) as ServiceAccount;
+    } catch (err) {
+      console.error(`[firebase-admin] failed to read ${path}`, err);
+    }
+  }
+  return null;
+}
+
 function createAdminApp(): App {
   const projectId = config.firebase.projectId;
-  const serviceAccount = parseServiceAccountFromEnv();
+  const serviceAccount =
+    parseServiceAccountFromEnv() || loadServiceAccountFile();
 
   if (serviceAccount) {
+    console.info(
+      `[firebase-admin] using service account ${serviceAccount.client_email || "(json)"}`,
+    );
     return initializeApp({
       credential: cert(serviceAccount),
       projectId: serviceAccount.projectId ?? projectId,
     });
   }
 
+  console.warn(
+    "[firebase-admin] no adminsdk key found — falling back to applicationDefault()",
+  );
   return initializeApp({
     credential: applicationDefault(),
     projectId,

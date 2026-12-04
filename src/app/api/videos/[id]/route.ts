@@ -5,7 +5,8 @@ import { getSignedVideoUrl } from "@/lib/storage/gcs";
 import { refundVideoCredits } from "@/lib/credits/credits";
 import type { VisualLessonPlan } from "@/lib/schemas/visualLesson";
 
-const STUCK_MS = 5 * 60 * 1000;
+/** Fail + refund if still mid-pipeline after 60s (server-side, on poll). */
+const STUCK_MS = 60_000;
 const ACTIVE = new Set([
   "QUEUED",
   "PROCESSING",

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { randomUUID } from "crypto";
 import { AuthError, verifyBearerToken } from "@/lib/auth/verify-request";
 import { getAdminDb } from "@/lib/firebase/admin";
@@ -9,7 +9,11 @@ import {
 } from "@/lib/credits/credits";
 import { VIDEO_ENABLED } from "@/lib/config";
 import { rateLimit } from "@/lib/rate-limit";
+import { runVisualGeneration } from "@/lib/visual/runVisualGeneration";
 
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   try {
@@ -91,17 +95,29 @@ export async function POST(request: Request) {
         clientRequestId: body.clientRequestId,
       });
 
-      // Kick async processing without blocking the HTTP response for long
-      const origin = new URL(request.url).origin;
-      const workerSecret = process.env.VIDEO_WORKER_SECRET || "dev-secret";
-      void fetch(`${origin}/api/videos/${generationId}/process`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-worker-secret": workerSecret,
-        },
-        body: JSON.stringify({}),
-      }).catch((err) => console.error("Failed to enqueue video process", err));
+      // Run in-process. Prefer after() so the client can poll generationId
+      // immediately; also keep a strong reference and kick the job now so
+      // Next/dev cannot GC a fire-and-forget fetch (the old bug).
+      const job = runVisualGeneration(generationId).catch((err) => {
+        console.error(`[visual] job crashed jobId=${generationId}`, err);
+        return { ok: false as const, status: "FAILED", error: String(err) };
+      });
+      after(async () => {
+        console.info(`[visual] after() await jobId=${generationId}`);
+        await job;
+      });
+      // In development, also await so the pipeline cannot be killed mid-flight.
+      if (process.env.NODE_ENV !== "production") {
+        console.info(`[visual] DEV await jobId=${generationId}`);
+        await job;
+        return NextResponse.json({
+          generationId,
+          status: "COMPLETED",
+          kind: "visual_lesson",
+          credits: charged.credits,
+          creditsCharged: VIDEO_CREDIT_COST,
+        });
+      }
 
       return NextResponse.json({
         generationId,
