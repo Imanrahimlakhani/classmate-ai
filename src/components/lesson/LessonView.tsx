@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
 import { Copy, Sparkles } from "lucide-react";
@@ -33,9 +33,17 @@ import { useSpeechDictation } from "@/hooks/useSpeechDictation";
 export interface LessonViewProps {
   lessonId: string;
   initial: LessonDetailResponse;
+  /** User already chose Visual on the composer — don't ask again. */
+  autoStartVisual?: boolean;
+  seedGenerationId?: string;
 }
 
-export function LessonView({ lessonId, initial }: LessonViewProps) {
+export function LessonView({
+  lessonId,
+  initial,
+  autoStartVisual = false,
+  seedGenerationId,
+}: LessonViewProps) {
   const router = useRouter();
   const { credits, refreshProfile, preferredLanguage } = useAuth();
   const [content] = useState<LessonContent>(() =>
@@ -43,10 +51,14 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
   );
   const isUrdu = content.language === "ur" || preferredLanguage === "ur";
   const [generationId, setGenerationId] = useState<string | undefined>(
-    initial.videoGeneration?.generationId || undefined,
+    seedGenerationId ||
+      initial.videoGeneration?.generationId ||
+      undefined,
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [videoLoading, setVideoLoading] = useState(false);
+  const autoStartedRef = useRef(false);
+  const visualRef = useRef<HTMLDivElement>(null);
   const [followUp, setFollowUp] = useState("");
   const [followMode, setFollowMode] = useState<DeliveryMode>("written");
   const [followLoading, setFollowLoading] = useState(false);
@@ -86,25 +98,45 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
     }
   }, [plainExplanation]);
 
-  async function generateVideo() {
-    setVideoLoading(true);
-    setError(null);
-    try {
-      const clientRequestId = uuidv4();
-      const res = await requestVideoGeneration({ lessonId, clientRequestId });
-      if (res.generationId) {
-        setGenerationId(res.generationId);
+  const generateVideo = useCallback(
+    async (opts?: { skipConfirmClose?: boolean }) => {
+      setVideoLoading(true);
+      setError(null);
+      try {
+        const clientRequestId = uuidv4();
+        const res = await requestVideoGeneration({ lessonId, clientRequestId });
+        if (res.generationId) {
+          setGenerationId(res.generationId);
+        }
+        await refreshProfile();
+        requestAnimationFrame(() => {
+          visualRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Visual lesson request failed.",
+        );
+      } finally {
+        setVideoLoading(false);
+        if (!opts?.skipConfirmClose) setConfirmOpen(false);
       }
-      await refreshProfile();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Visual lesson request failed.",
-      );
-    } finally {
-      setVideoLoading(false);
-      setConfirmOpen(false);
-    }
-  }
+    },
+    [lessonId, refreshProfile],
+  );
+
+  useEffect(() => {
+    if (!VIDEO_ENABLED || !autoStartVisual) return;
+    if (generationId || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    void generateVideo({ skipConfirmClose: true });
+  }, [autoStartVisual, generationId, generateVideo]);
+
+  useEffect(() => {
+    if (!generationId) return;
+    requestAnimationFrame(() => {
+      visualRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [generationId]);
 
   async function handleFollowUp() {
     followMic.stop();
@@ -147,6 +179,42 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
     content.teachingLevel !== "primary" &&
     content.difficulty !== "beginner";
 
+  const preferVisual = Boolean(generationId || autoStartVisual);
+  const showVisualCta = !generationId && !autoStartVisual && !videoLoading;
+
+  const visualSection = VIDEO_ENABLED ? (
+    <div ref={visualRef}>
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+          <CardTitle>Visual lesson</CardTitle>
+          {showVisualCta ? (
+            <Button
+              type="button"
+              onClick={() => setConfirmOpen(true)}
+              disabled={credits < config.credits.videoCost}
+            >
+              <Sparkles className="h-4 w-4" aria-hidden />
+              Generate visual lesson ({config.credits.videoCost} credits)
+            </Button>
+          ) : null}
+        </CardHeader>
+        <CardContent>
+          {generationId ? (
+            <VisualLessonHost generationId={generationId} />
+          ) : videoLoading || autoStartVisual ? (
+            <VisualLessonHost generationId="" />
+          ) : (
+            <p className="text-sm text-foreground-muted">
+              Get an animated, narrated visual walkthrough — equations step by
+              step, diagrams, and a quick quiz. Works on mobile; no video
+              download.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  ) : null;
+
   return (
     <div className="space-y-8" dir={isUrdu ? "rtl" : "ltr"}>
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -160,6 +228,8 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
         </div>
         <VerificationBadge status={content.verificationStatus} />
       </div>
+
+      {preferVisual ? visualSection : null}
 
       <article className="rounded-3xl border border-border bg-surface px-5 py-6 sm:px-8 sm:py-8 shadow-[var(--shadow-soft)]">
         <div className="flex items-center justify-between gap-3 mb-6">
@@ -266,34 +336,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
         />
       ) : null}
 
-      {VIDEO_ENABLED ? (
-        <Card>
-          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-            <CardTitle>Visual lesson</CardTitle>
-            {!generationId ? (
-              <Button
-                type="button"
-                onClick={() => setConfirmOpen(true)}
-                disabled={credits < config.credits.videoCost}
-              >
-                <Sparkles className="h-4 w-4" aria-hidden />
-                Generate visual lesson ({config.credits.videoCost} credits)
-              </Button>
-            ) : null}
-          </CardHeader>
-          <CardContent>
-            {generationId ? (
-              <VisualLessonHost generationId={generationId} />
-            ) : (
-              <p className="text-sm text-foreground-muted">
-                Get an animated, narrated visual walkthrough — equations step by
-                step, diagrams, and a quick quiz. Works on mobile; no video
-                download.
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
+      {!preferVisual ? visualSection : null}
 
       <Card>
         <CardHeader>
@@ -389,7 +432,7 @@ export function LessonView({ lessonId, initial }: LessonViewProps) {
         open={confirmOpen}
         credits={credits}
         onClose={() => setConfirmOpen(false)}
-        onConfirm={generateVideo}
+        onConfirm={() => void generateVideo()}
         loading={videoLoading}
       />
     </div>

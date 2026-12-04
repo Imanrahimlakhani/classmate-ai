@@ -7,9 +7,11 @@ import { Camera, FileUp, RefreshCw, ScanLine, Send } from "lucide-react";
 import { VIDEO_ENABLED, config } from "@/lib/config";
 import {
   createLessonStreaming,
+  requestVideoGeneration,
   scanWorksheet,
   type DeliveryMode,
 } from "@/lib/api/client";
+import { v4 as uuidv4 } from "uuid";
 import { cn } from "@/lib/utils";
 import {
   AgentProcessPanel,
@@ -145,9 +147,10 @@ export function QuestionComposer({
       setError("Add a question or attach an image first.");
       return;
     }
-    if (VIDEO_ENABLED && mode === "video" && credits < config.credits.videoCost) {
+    const wantVisual = VIDEO_ENABLED && mode === "video";
+    if (wantVisual && credits < config.credits.videoCost) {
       setError(
-        `Video mode needs ${config.credits.videoCost} credits. You have ${credits}.`,
+        `Visual mode needs ${config.credits.videoCost} credits. You have ${credits}.`,
       );
       return;
     }
@@ -160,7 +163,7 @@ export function QuestionComposer({
       const { lessonId } = await createLessonStreaming(
         {
           question: trimmed || "See attached image",
-          explanationMode: VIDEO_ENABLED ? mode : "written",
+          explanationMode: wantVisual ? "video" : "written",
           language,
           inputType: imagePreview ? inputType : "TEXT",
           imageBase64: imagePreview ? dataUrlToBase64(imagePreview) : undefined,
@@ -182,7 +185,11 @@ export function QuestionComposer({
               lessonId: event.lessonId,
               ...event.preview,
             });
-            setAgentStatus("Explanation ready — opening full lesson…");
+            setAgentStatus(
+              wantVisual
+                ? "Written base ready — starting visual lesson…"
+                : "Explanation ready — opening full lesson…",
+            );
             requestAnimationFrame(() => {
               previewRef.current?.scrollIntoView({
                 behavior: "smooth",
@@ -192,12 +199,30 @@ export function QuestionComposer({
             return;
           }
           if (event.type === "complete") {
-            setAgentStatus("Lesson ready — opening…");
+            setAgentStatus(
+              wantVisual
+                ? "Starting narrated visual lesson…"
+                : "Lesson ready — opening…",
+            );
           }
         },
       );
       onLessonCreated?.(lessonId);
-      // Brief beat so judges see streamed content before navigation.
+
+      if (wantVisual) {
+        setAgentStatus("Charging credits & building visual lesson…");
+        const visual = await requestVideoGeneration({
+          lessonId,
+          clientRequestId: uuidv4(),
+        });
+        router.push(
+          `/lesson/${lessonId}?visual=1${
+            visual.generationId ? `&gid=${visual.generationId}` : ""
+          }`,
+        );
+        return;
+      }
+
       await new Promise((r) => setTimeout(r, 700));
       router.push(`/lesson/${lessonId}`);
     } catch (err) {

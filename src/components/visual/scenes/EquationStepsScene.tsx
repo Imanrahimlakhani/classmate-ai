@@ -28,7 +28,10 @@ export function EquationStepsScene({
   useEffect(() => {
     if (!playing) return;
     if (shown >= steps.length) return;
-    const id = window.setTimeout(() => setShown((s) => Math.min(steps.length, s + 1)), 1600);
+    const id = window.setTimeout(
+      () => setShown((s) => Math.min(steps.length, s + 1)),
+      1600,
+    );
     return () => window.clearTimeout(id);
   }, [playing, shown, steps.length]);
 
@@ -36,22 +39,36 @@ export function EquationStepsScene({
   const op = active?.op;
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 px-4">
+    <div className="flex flex-col items-center justify-start gap-3 sm:gap-4 py-1 w-full">
       <AnimatePresence mode="popLayout">
         {steps.slice(0, shown).map((step, i) => {
           const isLatest = i === shown - 1;
           return (
             <motion.div
               key={`${step.latex}-${i}`}
-              initial={{ opacity: 0, y: 18 }}
+              initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45 }}
-              className="relative w-full max-w-xl text-center"
+              transition={{ duration: 0.4 }}
+              className="relative w-full max-w-xl text-center px-1"
             >
-              <KatexLine
-                latex={step.latex}
-                highlight={isLatest ? step.op?.highlight || (step.op?.term ? [step.op.term] : []) : []}
-              />
+              <div
+                className={
+                  isLatest
+                    ? "rounded-2xl bg-sky-50/90 border border-sky-100 px-3 py-2"
+                    : "px-1"
+                }
+              >
+                <KatexLine
+                  latex={step.latex}
+                  highlight={
+                    isLatest
+                      ? step.op?.highlight ||
+                        (step.op?.term ? [step.op.term] : [])
+                      : []
+                  }
+                  className="!text-xl sm:!text-2xl leading-normal"
+                />
+              </div>
               {isLatest && op ? (
                 <motion.div
                   initial={{ opacity: 0 }}
@@ -60,7 +77,9 @@ export function EquationStepsScene({
                 >
                   {op.kind === "move"
                     ? `Move ${op.term}`
-                    : `${op.kind} ${op.term}`.replace(/^\w/, (c) => c.toUpperCase())}
+                    : `${op.kind} ${op.term}`.replace(/^\w/, (c) =>
+                        c.toUpperCase(),
+                      )}
                   {op.kind === "subtract" || op.kind === "add" ? (
                     <span className="block text-rose-400 mt-1">
                       {op.kind === "subtract" ? "−" : "+"}
@@ -74,7 +93,7 @@ export function EquationStepsScene({
               ) : null}
               {isLatest && op?.kind === "move" ? (
                 <svg
-                  className="pointer-events-none absolute -right-2 top-0 h-12 w-16 text-rose-400"
+                  className="pointer-events-none absolute -right-1 top-1 h-10 w-14 text-rose-400 hidden sm:block"
                   viewBox="0 0 64 48"
                   aria-hidden
                 >

@@ -34,80 +34,14 @@ function stepIndexForStatus(status: string): number {
   return idx >= 0 ? idx : 0;
 }
 
-export function VisualLessonHost({
-  generationId,
-  initialPlan,
-  onStatusChange,
+function BuildingPanel({
+  status,
+  error,
 }: {
-  generationId: string;
-  initialPlan?: VisualLessonPlan | null;
-  onStatusChange?: (status: string) => void;
+  status: string;
+  error: string | null;
 }) {
-  const [status, setStatus] = useState(initialPlan ? "COMPLETED" : "QUEUED");
-  const [plan, setPlan] = useState<VisualLessonPlan | null>(initialPlan ?? null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (initialPlan) {
-      setPlan(initialPlan);
-      setStatus("COMPLETED");
-      return;
-    }
-    if (!generationId) return;
-
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    async function poll() {
-      try {
-        const res = await getVideoGeneration(generationId);
-        if (cancelled) return;
-        setStatus(res.status);
-        onStatusChange?.(res.status);
-        if (res.visualPlan) {
-          try {
-            setPlan(normalizeVisualPlan(res.visualPlan));
-          } catch (err) {
-            setError(
-              err instanceof Error ? err.message : "Invalid visual lesson plan.",
-            );
-          }
-        }
-        if (res.errorMessage) setError(res.errorMessage);
-        if (res.status === "COMPLETED" && res.visualPlan) return;
-        if (res.status === "FAILED" || res.status === "REFUNDED") return;
-        timer = setTimeout(poll, 2000);
-      } catch (err) {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : "Could not load lesson");
-        timer = setTimeout(poll, 4000);
-      }
-    }
-
-    void poll();
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [generationId, initialPlan, onStatusChange]);
-
   const activeStep = useMemo(() => stepIndexForStatus(status), [status]);
-
-  if (plan && status === "COMPLETED") {
-    return <VisualLesson plan={plan} />;
-  }
-
-  if (status === "FAILED" || status === "REFUNDED") {
-    return (
-      <p
-        className="text-sm text-red-600 rounded-2xl border border-red-100 bg-red-50 p-4"
-        role="alert"
-      >
-        {error || "Visual lesson generation failed. Credits were refunded."}
-      </p>
-    );
-  }
-
   return (
     <div className="rounded-3xl border border-border bg-surface p-5 sm:p-6 space-y-4">
       <div className="flex items-center gap-3">
@@ -150,4 +84,82 @@ export function VisualLessonHost({
       ) : null}
     </div>
   );
+}
+
+export function VisualLessonHost({
+  generationId,
+  initialPlan,
+  onStatusChange,
+}: {
+  generationId: string;
+  initialPlan?: VisualLessonPlan | null;
+  onStatusChange?: (status: string) => void;
+}) {
+  const [status, setStatus] = useState(initialPlan ? "COMPLETED" : "QUEUED");
+  const [plan, setPlan] = useState<VisualLessonPlan | null>(initialPlan ?? null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialPlan) {
+      setPlan(initialPlan);
+      setStatus("COMPLETED");
+      return;
+    }
+    if (!generationId) {
+      setStatus("QUEUED");
+      return;
+    }
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function poll() {
+      try {
+        const res = await getVideoGeneration(generationId);
+        if (cancelled) return;
+        setStatus(res.status);
+        onStatusChange?.(res.status);
+        if (res.visualPlan) {
+          try {
+            setPlan(normalizeVisualPlan(res.visualPlan));
+          } catch (err) {
+            setError(
+              err instanceof Error ? err.message : "Invalid visual lesson plan.",
+            );
+          }
+        }
+        if (res.errorMessage) setError(res.errorMessage);
+        if (res.status === "COMPLETED" && res.visualPlan) return;
+        if (res.status === "FAILED" || res.status === "REFUNDED") return;
+        timer = setTimeout(poll, 2000);
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Could not load lesson");
+        timer = setTimeout(poll, 4000);
+      }
+    }
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [generationId, initialPlan, onStatusChange]);
+
+  if (plan && status === "COMPLETED") {
+    return <VisualLesson plan={plan} />;
+  }
+
+  if (status === "FAILED" || status === "REFUNDED") {
+    return (
+      <p
+        className="text-sm text-red-600 rounded-2xl border border-red-100 bg-red-50 p-4"
+        role="alert"
+      >
+        {error || "Visual lesson generation failed. Credits were refunded."}
+      </p>
+    );
+  }
+
+  return <BuildingPanel status={status} error={error} />;
 }

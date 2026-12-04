@@ -74,7 +74,6 @@ export function VisualLesson({
     [scenes],
   );
 
-  // Load + play audio for current scene
   useEffect(() => {
     stopRaf();
     const audio = audioRef.current;
@@ -93,7 +92,6 @@ export function VisualLesson({
     if (playing && scene.audioUrl) {
       void audio.play().catch(() => setPlaying(false));
     } else if (playing && !scene.audioUrl) {
-      // Fallback timer when audio missing
       const duration = (scene.durationSec || 4) * 1000;
       const started = performance.now();
       const tick = (now: number) => {
@@ -166,74 +164,75 @@ export function VisualLesson({
   return (
     <div
       className={cn(
-        "overflow-hidden rounded-3xl border border-slate-200 shadow-[var(--shadow-soft)]",
+        "flex flex-col rounded-3xl border border-slate-200 shadow-[var(--shadow-soft)] overflow-hidden",
         className,
       )}
       dir={plan.language === "ur" ? "rtl" : "ltr"}
     >
       <audio ref={audioRef} preload="auto" playsInline />
 
-      <div className="relative aspect-video w-full bg-[radial-gradient(circle_at_20%_20%,#fff7ed,transparent_45%),radial-gradient(circle_at_80%_10%,#e0f2fe,transparent_40%),linear-gradient(160deg,#f8fafc,#eef2ff)]">
-        <div className="absolute inset-0 p-3 sm:p-5">
-          <div className="flex items-start justify-between gap-2 mb-2">
-            <div>
-              <p className="text-[11px] uppercase tracking-wide text-slate-500">
-                Visual lesson
-              </p>
-              <h3 className="font-[family-name:var(--font-hand)] text-lg sm:text-xl text-slate-800 leading-tight">
-                {plan.title}
-              </h3>
-            </div>
-            {isLast && plan.answerChecked ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 text-xs font-medium">
-                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                Answer checked ✓
-              </span>
-            ) : (
-              <span className="rounded-full bg-white/70 px-2.5 py-1 text-xs text-slate-500">
-                {index + 1}/{scenes.length}
-              </span>
-            )}
+      {/* Stage grows with content — no fixed aspect-ratio crop */}
+      <div className="bg-[radial-gradient(circle_at_20%_20%,#fff7ed,transparent_45%),radial-gradient(circle_at_80%_10%,#e0f2fe,transparent_40%),linear-gradient(160deg,#f8fafc,#eef2ff)] px-3 pt-3 sm:px-5 sm:pt-5">
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div className="min-w-0">
+            <p className="text-[11px] uppercase tracking-wide text-slate-500">
+              Visual lesson
+            </p>
+            <h3 className="font-[family-name:var(--font-hand)] text-lg sm:text-xl text-slate-800 leading-tight">
+              {plan.title}
+            </h3>
           </div>
+          {isLast && plan.answerChecked ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 text-xs font-medium">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+              Answer checked ✓
+            </span>
+          ) : (
+            <span className="shrink-0 rounded-full bg-white/70 px-2.5 py-1 text-xs text-slate-500">
+              {index + 1}/{scenes.length}
+            </span>
+          )}
+        </div>
 
-          <div className="h-[calc(100%-3.25rem)] rounded-2xl bg-white/40 backdrop-blur-[1px] border border-white/60 overflow-hidden">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={index}
-                className="h-full"
-                initial={{ opacity: 0, x: 24 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -24 }}
-                transition={{ duration: 0.28 }}
-              >
-                {scene.visual.type === "equation_steps" ? (
-                  <EquationStepsScene
-                    visual={scene.visual}
-                    playing={playing}
-                    progress={progress}
-                  />
-                ) : null}
-                {scene.visual.type === "diagram" ? (
+        <div className="rounded-2xl bg-white/50 border border-white/70 min-h-[220px] sm:min-h-[280px] max-h-[min(62vh,560px)] overflow-y-auto overscroll-contain">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={index}
+              className="min-h-[220px] sm:min-h-[280px] p-3 sm:p-5"
+              initial={{ opacity: 0, x: 24 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -24 }}
+              transition={{ duration: 0.28 }}
+            >
+              {scene.visual.type === "equation_steps" ? (
+                <EquationStepsScene
+                  visual={scene.visual}
+                  playing={playing}
+                  progress={progress}
+                />
+              ) : null}
+              {scene.visual.type === "diagram" ? (
+                <div className="relative h-[260px] sm:h-[320px] w-full">
                   <DiagramScene visual={scene.visual} progress={progress} />
-                ) : null}
-                {scene.visual.type === "key_point" ? (
-                  <KeyPointScene visual={scene.visual} />
-                ) : null}
-                {scene.visual.type === "quiz" ? (
-                  <QuizScene
-                    visual={scene.visual}
-                    onResolved={() => {
-                      setQuizGate(false);
-                      window.setTimeout(() => {
-                        if (index < scenes.length - 1) goTo(index + 1);
-                        else setPlaying(false);
-                      }, 900);
-                    }}
-                  />
-                ) : null}
-              </motion.div>
-            </AnimatePresence>
-          </div>
+                </div>
+              ) : null}
+              {scene.visual.type === "key_point" ? (
+                <KeyPointScene visual={scene.visual} />
+              ) : null}
+              {scene.visual.type === "quiz" ? (
+                <QuizScene
+                  visual={scene.visual}
+                  onResolved={() => {
+                    setQuizGate(false);
+                    window.setTimeout(() => {
+                      if (index < scenes.length - 1) goTo(index + 1);
+                      else setPlaying(false);
+                    }, 900);
+                  }}
+                />
+              ) : null}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </div>
 

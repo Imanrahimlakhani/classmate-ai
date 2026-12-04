@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Logo } from "@/components/brand/Logo";
 import { AuthGate } from "@/components/auth/AuthGate";
 import { LessonView } from "@/components/lesson/LessonView";
@@ -10,6 +11,10 @@ import { Spinner } from "@/components/ui/Spinner";
 import { getLesson, type LessonDetailResponse } from "@/lib/api/client";
 
 export function LessonPageClient({ lessonId }: { lessonId: string }) {
+  const searchParams = useSearchParams();
+  const autoStartVisual = searchParams.get("visual") === "1";
+  const seedGenerationId = searchParams.get("gid") || undefined;
+
   const [lesson, setLesson] = useState<LessonDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +59,12 @@ export function LessonPageClient({ lessonId }: { lessonId: string }) {
               {error ?? "This lesson could not be loaded."}
             </p>
           ) : (
-            <LessonView lessonId={lessonId} initial={lesson} />
+            <LessonView
+              lessonId={lessonId}
+              initial={lesson}
+              autoStartVisual={autoStartVisual}
+              seedGenerationId={seedGenerationId}
+            />
           )}
         </main>
       </div>
