@@ -15,95 +15,105 @@ export function BalanceScaleScene({
   playing?: boolean;
   beatIndex?: number;
 }) {
-  const tiltArr = visual.tilt;
+  const tiltArr = visual.tilt?.length ? visual.tilt : [0];
   const tiltIdx =
     beatIndex !== undefined
       ? Math.min(tiltArr.length - 1, Math.max(0, beatIndex))
-      : tiltArr.length
-        ? Math.min(
-            tiltArr.length - 1,
-            Math.floor(progress * tiltArr.length),
-          )
-        : 0;
+      : Math.min(
+          tiltArr.length - 1,
+          Math.floor(Math.max(progress, 0) * tiltArr.length),
+        );
   const tilt = tiltArr[tiltIdx] ?? 0;
-  const rotate = tilt * 14;
+  const rotate = tilt * 12;
 
-  const leftShow = Math.ceil(progress * visual.left.length) || 1;
-  const rightShow = Math.ceil(progress * visual.right.length) || 1;
+  // Expressions always start visible (t=0); reveal more over time.
+  const leftShow = Math.max(
+    1,
+    Math.min(
+      visual.left.length,
+      Math.ceil(Math.max(progress, 0.001) * visual.left.length),
+    ),
+  );
+  const rightShow = Math.max(
+    1,
+    Math.min(
+      visual.right.length,
+      Math.ceil(Math.max(progress, 0.001) * visual.right.length),
+    ),
+  );
+
+  const leftExpr = visual.left.slice(0, leftShow).join(" + ");
+  const rightExpr = visual.right.slice(0, rightShow).join(" + ");
+  const leveled = Math.abs(tilt) < 0.08;
 
   return (
-    <SceneFrame className="relative">
-      <motion.svg
-        viewBox="0 0 400 220"
-        className="h-full w-full max-w-xl"
-        animate={{ rotate }}
-        transition={{ type: "spring", stiffness: 120, damping: 14 }}
-        style={{ transformOrigin: "200px 100px" }}
-        aria-hidden
-      >
-        <rect x="188" y="100" width="24" height="90" rx="4" fill="#94a3b8" />
-        <polygon points="200,28 220,100 180,100" fill="#64748b" />
-        <line
-          x1="60"
-          y1="100"
-          x2="340"
-          y2="100"
-          stroke="#475569"
-          strokeWidth="5"
-          strokeLinecap="round"
-        />
-        <line x1="80" y1="100" x2="80" y2="135" stroke="#64748b" strokeWidth="3" />
-        <line x1="320" y1="100" x2="320" y2="135" stroke="#64748b" strokeWidth="3" />
-        <ellipse cx="80" cy="138" rx="52" ry="8" fill="#e2e8f0" />
-        <ellipse cx="320" cy="138" rx="52" ry="8" fill="#e2e8f0" />
-      </motion.svg>
+    <SceneFrame className="relative !px-[4%] !py-[4%]">
+      <div className="relative flex h-full w-full max-w-4xl flex-col items-center justify-center">
+        <div className="relative w-full" style={{ aspectRatio: "16 / 10" }}>
+          {/* Beam + fulcrum */}
+          <motion.div
+            className="absolute left-1/2 top-[38%] h-1.5 w-[78%] -translate-x-1/2 origin-center rounded-full bg-slate-600"
+            animate={{ rotate }}
+            transition={{ type: "spring", stiffness: 100, damping: 14 }}
+          />
+          <div className="absolute left-1/2 top-[38%] h-[28%] w-3 -translate-x-1/2 rounded-b-md bg-slate-400" />
+          <div
+            className="absolute left-1/2 top-[32%] h-0 w-0 -translate-x-1/2 border-x-[14px] border-b-[22px] border-x-transparent border-b-slate-500"
+            aria-hidden
+          />
 
-      <div className="pointer-events-none absolute inset-0 flex items-start justify-between px-[8%] pt-[18%] sm:px-[12%]">
-        <motion.div
-          className="flex max-w-[42%] flex-col items-center gap-1"
-          animate={{ y: tilt < 0 ? 6 : tilt > 0 ? -4 : 0 }}
-        >
-          {visual.left.slice(0, leftShow).map((latex, i) => (
-            <motion.div
-              key={`l-${i}-${latex}`}
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="rounded-xl border border-sky-200 bg-sky-50/95 px-2 py-1 shadow-sm"
-            >
+          {/* Left pan */}
+          <motion.div
+            className="absolute left-[8%] top-[42%] flex w-[34%] flex-col items-center"
+            animate={{ y: tilt < 0 ? 18 : tilt > 0 ? -10 : 0 }}
+            transition={{ type: "spring", stiffness: 100, damping: 14 }}
+          >
+            <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-sky-600">
+              LHS
+            </div>
+            <div className="flex min-h-[4.5rem] w-full flex-col items-center justify-center rounded-2xl border-2 border-sky-300 bg-sky-50 px-2 py-2 shadow-md sm:min-h-[5.5rem]">
               <KatexLine
-                latex={latex}
+                latex={leftExpr || visual.left[0] || ""}
                 display={false}
-                className="!text-sm sm:!text-base text-[#0284c7]"
+                className="!text-[clamp(1.1rem,2.4vw,1.75rem)] text-[#0284c7]"
               />
-            </motion.div>
-          ))}
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-sky-600">
-            Left
-          </span>
-        </motion.div>
+            </div>
+            <svg viewBox="0 0 120 28" className="mt-1 w-full text-slate-300" aria-hidden>
+              <ellipse cx="60" cy="10" rx="55" ry="8" fill="currentColor" />
+              <path d="M10 10 Q60 28 110 10" fill="none" stroke="#94a3b8" strokeWidth="3" />
+            </svg>
+          </motion.div>
 
-        <motion.div
-          className="flex max-w-[42%] flex-col items-center gap-1"
-          animate={{ y: tilt > 0 ? 6 : tilt < 0 ? -4 : 0 }}
-        >
-          {visual.right.slice(0, rightShow).map((latex, i) => (
-            <motion.div
-              key={`r-${i}-${latex}`}
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              className="rounded-xl border border-rose-200 bg-rose-50/95 px-2 py-1 shadow-sm"
-            >
+          {/* Right pan */}
+          <motion.div
+            className="absolute right-[8%] top-[42%] flex w-[34%] flex-col items-center"
+            animate={{ y: tilt > 0 ? 18 : tilt < 0 ? -10 : 0 }}
+            transition={{ type: "spring", stiffness: 100, damping: 14 }}
+          >
+            <div className="mb-1 text-[11px] font-bold uppercase tracking-wider text-rose-500">
+              RHS
+            </div>
+            <div className="flex min-h-[4.5rem] w-full flex-col items-center justify-center rounded-2xl border-2 border-rose-300 bg-rose-50 px-2 py-2 shadow-md sm:min-h-[5.5rem]">
               <KatexLine
-                latex={latex}
+                latex={rightExpr || visual.right[0] || ""}
                 display={false}
-                className="!text-sm sm:!text-base text-[#f43f5e]"
+                className="!text-[clamp(1.1rem,2.4vw,1.75rem)] text-[#f43f5e]"
               />
-            </motion.div>
-          ))}
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-rose-500">
-            Right
-          </span>
-        </motion.div>
+            </div>
+            <svg viewBox="0 0 120 28" className="mt-1 w-full text-slate-300" aria-hidden>
+              <ellipse cx="60" cy="10" rx="55" ry="8" fill="currentColor" />
+              <path d="M10 10 Q60 28 110 10" fill="none" stroke="#94a3b8" strokeWidth="3" />
+            </svg>
+          </motion.div>
+        </div>
+
+        <p
+          className={`mt-1 text-center text-sm font-semibold sm:text-base ${
+            leveled ? "text-emerald-600" : "text-amber-600"
+          }`}
+        >
+          {leveled ? "Balanced ✓" : "Unbalanced — keep both sides equal"}
+        </p>
       </div>
     </SceneFrame>
   );

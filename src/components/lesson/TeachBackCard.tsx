@@ -8,6 +8,7 @@ import { useSpeechDictation } from "@/hooks/useSpeechDictation";
 import { submitTeachBack } from "@/lib/api/client";
 import type { TeachBackResult } from "@/lib/agents/schemas";
 import { cn } from "@/lib/utils";
+import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
 
 export function TeachBackCard({
   lessonId,
@@ -62,7 +63,9 @@ export function TeachBackCard({
       {keyIdeas.length ? (
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-foreground-muted">
           {keyIdeas.slice(0, 5).map((idea) => (
-            <li key={idea}>{idea}</li>
+            <li key={idea} className="[&_p]:my-0">
+              <TeacherMarkdown content={idea} />
+            </li>
           ))}
         </ul>
       ) : null}
@@ -76,9 +79,13 @@ export function TeachBackCard({
                 ? "Almost there — nice try."
                 : "Let's keep practising this idea."}
           </p>
-          <p>{result.feedback}</p>
+          <div className="[&_p]:my-1">
+            <TeacherMarkdown content={result.feedback} />
+          </div>
           {result.followUpQuestion ? (
-            <p className="text-emerald-900/90">{result.followUpQuestion}</p>
+            <div className="text-emerald-900/90 [&_p]:my-1">
+              <TeacherMarkdown content={result.followUpQuestion} />
+            </div>
           ) : null}
         </div>
       ) : (

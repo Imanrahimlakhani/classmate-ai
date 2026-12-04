@@ -114,6 +114,8 @@ Prior misses on this lesson check loop: ${input.priorMisses ?? 0}
 
 Return ONLY the mastery JSON.`;
 
+  // Soft JSON only — responseSchema has hung mastery checks in production.
+  void masteryResponseSchema;
   const response = await generateWithFallback({
     model,
     contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -121,7 +123,7 @@ Return ONLY the mastery JSON.`;
       systemInstruction: MASTERY_SYSTEM,
       temperature: 0.3,
       responseMimeType: "application/json",
-      responseSchema: masteryResponseSchema,
+      maxOutputTokens: 2048,
     },
   });
 

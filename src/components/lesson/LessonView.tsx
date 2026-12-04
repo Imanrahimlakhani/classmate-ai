@@ -664,7 +664,10 @@ export function LessonView({
             <CardContent>
               <ul className="space-y-2 text-sm text-foreground-muted">
                 {content.keyIdeas.slice(0, 5).map((idea) => (
-                  <li key={idea}>• {idea}</li>
+                  <li key={idea} className="flex gap-1 [&_p]:my-0">
+                    <span aria-hidden>•</span>
+                    <TeacherMarkdown content={idea} />
+                  </li>
                 ))}
               </ul>
             </CardContent>

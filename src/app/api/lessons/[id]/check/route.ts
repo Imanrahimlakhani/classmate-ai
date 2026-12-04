@@ -23,6 +23,11 @@ import {
   getLearnerProfile,
 } from "@/lib/learner/context";
 import { diagnoseMisconception } from "@/lib/agents/diagnose";
+import { answersMatchLocally } from "@/lib/lesson/gradeLocally";
+import { withTimeout } from "@/lib/utils/withTimeout";
+import type { MasteryCheckResult } from "@/lib/schemas/lesson";
+
+export const maxDuration = 60;
 
 function toLessonContent(raw: Record<string, unknown>): LessonContent {
   const {
@@ -113,16 +118,66 @@ export async function POST(
 
     const user = await getUserProfile(token.uid);
     const learner = await getLearnerProfile(token.uid);
-    const result = await runMasteryCheck({
-      lesson,
-      check: activeCheck,
-      studentAnswer,
-      priorMisses,
-      learnerContext: buildLearnerContext(
-        learner.profile || user?.profile,
-        learner.learning || user?.learning,
-      ),
-    });
+
+    let result: MasteryCheckResult;
+    if (
+      activeCheck.expectedAnswer &&
+      answersMatchLocally(studentAnswer, activeCheck.expectedAnswer)
+    ) {
+      result = {
+        isCorrect: true,
+        feedback: "Yes — that matches. Nice work.",
+        misconception: "",
+        reteach: "",
+        masteryStatus: "MASTERED",
+        nextCheck: null,
+      };
+    } else {
+      try {
+        result = await withTimeout(
+          runMasteryCheck({
+            lesson,
+            check: activeCheck,
+            studentAnswer,
+            priorMisses,
+            learnerContext: buildLearnerContext(
+              learner.profile || user?.profile,
+              learner.learning || user?.learning,
+            ),
+          }),
+          35_000,
+          "Quick check grading",
+        );
+      } catch (gradeErr) {
+        console.error("mastery model failed/timed out", gradeErr);
+        const localOk =
+          !!activeCheck.expectedAnswer &&
+          answersMatchLocally(studentAnswer, activeCheck.expectedAnswer);
+        result = {
+          isCorrect: localOk,
+          feedback: localOk
+            ? "Yes — that matches."
+            : "We couldn't reach the grader in time. Compare with the expected idea and try again.",
+          misconception: localOk ? "" : "grading timeout",
+          reteach: localOk
+            ? ""
+            : `Expected something like: ${activeCheck.expectedAnswer || lesson.finalAnswer}`,
+          masteryStatus: localOk
+            ? "MASTERED"
+            : priorMisses >= 1
+              ? "STRUGGLING"
+              : "LEARNING",
+          nextCheck: localOk
+            ? null
+            : {
+                prompt: activeCheck.prompt,
+                expectedAnswer: activeCheck.expectedAnswer,
+                conceptFocus: activeCheck.conceptFocus,
+                hint: activeCheck.hint || "",
+              },
+        };
+      }
+    }
 
     const now = new Date().toISOString();
     const attempt = {
@@ -174,21 +229,25 @@ export async function POST(
       let learning = learner.learning;
       if (!result.isCorrect) {
         try {
-          diagnosis = await diagnoseMisconception({
-            problem: activeCheck.prompt,
-            correctStep: {
-              expected: activeCheck.expectedAnswer,
-              goal: activeCheck.conceptFocus,
-            },
-            studentAnswer,
-            learnerContext: buildLearnerContext(adapted, learning),
-            priorCount:
-              learning.misconceptions.find(
-                (m) =>
-                  m.topic.toLowerCase() ===
-                  (activeCheck.conceptFocus || lesson.topic).toLowerCase(),
-              )?.count || 0,
-          });
+          diagnosis = await withTimeout(
+            diagnoseMisconception({
+              problem: activeCheck.prompt,
+              correctStep: {
+                expected: activeCheck.expectedAnswer,
+                goal: activeCheck.conceptFocus,
+              },
+              studentAnswer,
+              learnerContext: buildLearnerContext(adapted, learning),
+              priorCount:
+                learning.misconceptions.find(
+                  (m) =>
+                    m.topic.toLowerCase() ===
+                    (activeCheck.conceptFocus || lesson.topic).toLowerCase(),
+                )?.count || 0,
+            }),
+            20_000,
+            "Misconception diagnosis",
+          );
           const recorded = recordMisconception(learning, {
             topic: activeCheck.conceptFocus || lesson.topic,
             type: diagnosis.type,

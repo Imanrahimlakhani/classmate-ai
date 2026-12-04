@@ -65,7 +65,7 @@ export function EquationStepsScene({
                         (step.op?.term ? [step.op.term] : [])
                       : []
                   }
-                  className="!text-lg sm:!text-xl font-[family-name:var(--font-mono)] tabular-nums leading-snug"
+                  className="!text-[clamp(1.25rem,2.6vw,2rem)] font-[family-name:var(--font-mono)] tabular-nums leading-snug"
                 />
               </div>
               {isLatest && op ? (

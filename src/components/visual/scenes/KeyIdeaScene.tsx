@@ -3,6 +3,8 @@
 import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
+import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
+import { sanitizeDisplayLabel } from "@/lib/visual/iconLabels";
 
 type KeyIdeaVisual =
   | Extract<SceneVisual, { type: "keyIdea" }>
@@ -10,34 +12,28 @@ type KeyIdeaVisual =
 
 export function KeyIdeaScene({
   visual,
-  progress = 1,
 }: {
   visual: KeyIdeaVisual;
   progress?: number;
   playing?: boolean;
   beatIndex?: number;
 }) {
-  const visible = progress > 0.05;
+  const text = sanitizeDisplayLabel(visual.text) || visual.text;
 
   return (
     <SceneFrame>
       <motion.div
-        initial={{ scale: 0.88, opacity: 0 }}
-        animate={visible ? { scale: 1, opacity: 1 } : { scale: 0.9, opacity: 0 }}
+        initial={{ scale: 0.92, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
         transition={{ type: "spring", stiffness: 220, damping: 16 }}
-        className="max-w-md rounded-3xl border border-sky-100 bg-white/95 px-6 py-8 text-center shadow-lg sm:px-8"
+        className="w-full max-w-2xl rounded-3xl border-2 border-sky-100 bg-white px-6 py-8 text-center shadow-lg sm:px-10 sm:py-10"
       >
-        <motion.div
-          className="mb-3 text-4xl sm:text-5xl"
-          aria-hidden
-          animate={visible ? { rotate: [0, -8, 8, 0] } : {}}
-          transition={{ duration: 0.6 }}
-        >
+        <div className="mb-4 text-5xl sm:text-6xl" aria-hidden>
           {visual.emoji || "💡"}
-        </motion.div>
-        <p className="line-clamp-4 font-[family-name:var(--font-hand)] text-lg sm:text-2xl leading-snug text-slate-800">
-          {visual.text}
-        </p>
+        </div>
+        <div className="scene-label font-semibold text-slate-800 [&_p]:my-1">
+          <TeacherMarkdown content={text} />
+        </div>
       </motion.div>
     </SceneFrame>
   );

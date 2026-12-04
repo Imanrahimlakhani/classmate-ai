@@ -2,6 +2,7 @@ import type { LessonContent } from "@/lib/schemas/lesson";
 import type { VisualLessonPlan, VisualScene } from "@/lib/schemas/visualLesson";
 import { planVisualLesson } from "@/lib/visual/planAgent";
 import { verifyAndRepairVisualPlan } from "@/lib/visual/verifyScenes";
+import { enrichVisualPlan } from "@/lib/visual/enrichPlan";
 import {
   estimateSpeechDurationSec,
   synthesizeSpeech,
@@ -94,11 +95,12 @@ export async function buildVisualLesson(input: {
     t0 = phaseStart("VERIFYING");
     await input.onPhase?.("VERIFYING");
     assertBudget("verifying");
-    const verified = await withTimeout(
+    const repaired = await withTimeout(
       verifyAndRepairVisualPlan(drafted, input.lesson),
       40_000,
       "Verifying scenes",
     );
+    const verified = enrichVisualPlan(repaired, input.lesson);
     phaseEnd("VERIFYING", t0, `scenes=${verified.scenes.length}`);
     await input.onProgress?.(35, "Verified");
 

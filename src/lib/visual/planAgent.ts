@@ -47,9 +47,11 @@ TEMPLATES (pick one per scene):
 Icons: sun,water,co2,o2,leaf,glucose,cell,chloroplast,arrow,coin,ledger,scale,car,generic
 
 SUBJECT RULES:
-- Accounting: MUST include journalEntry for each required entry AND calcTable with every number (interest, salary, residual, shares, totals). Prefer splitBar for ratios. Colors: Ali=#0284c7, Bilal=#f43f5e.
-- Math / linear equations: MUST include balanceScale + equationSteps + final check keyIdea. Use KaTeX latex without $ wrappers.
-- Science (photosynthesis etc.): MUST include processFlow or labeledDiagram with chloroplast/leaf icons.
+- Accounting: MUST include journalEntry for each required entry AND calcTable with EVERY number (net income, insurance, adjusted, interest per partner, salary, residual, shares, final totals). End with a partner summary (splitBar side-by-side). Colors: Ali=#0284c7, Bilal=#f43f5e.
+- Math / linear equations: MUST include balanceScale (tilt then level to 0) + equationSteps + a final check keyIdea. Expressions ON the pans. Use KaTeX latex without $ wrappers.
+- Science (photosynthesis etc.): MUST include processFlow with real arrows (sun/water/CO2 → chloroplast → light reactions → ATP/NADPH → Calvin → glucose + O2). NEVER use accounting metaphors (ledger, journal, department) unless the student asked. Analogies only from learner interests, lightly.
+- node.label must be a human phrase (e.g. "Chloroplast"), NEVER an icon key like "ledger" or "sun".
+- First beat of every scene at atSec:0 so the canvas is never blank.
 - Use ONLY numbers from the verified lesson. 6–10 scenes. Quiz last.
 - onScreen must NOT repeat the full narration.`;
 

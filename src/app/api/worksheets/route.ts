@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { AuthError, verifyBearerToken } from "@/lib/auth/verify-request";
 import { getAdminDb } from "@/lib/firebase/admin";
-import { extractWorksheetQuestions } from "@/lib/gemini/worksheet";
+import {
+  extractWorksheetQuestions,
+  WorksheetExtractError,
+} from "@/lib/gemini/worksheet";
 import { rateLimit } from "@/lib/rate-limit";
 import { ALLOWED_IMAGE_MIME, MAX_IMAGE_BYTES } from "@/lib/config";
 import type { StoredWorksheet, WorksheetQuestion } from "@/lib/schemas/worksheet";
@@ -140,6 +143,18 @@ export async function POST(request: Request) {
       );
     } catch (scanErr) {
       console.error("worksheet extract failed", scanErr);
+      if (scanErr instanceof WorksheetExtractError) {
+        if (scanErr.rawModelOutput) {
+          console.error(
+            "[worksheet] raw model output:",
+            scanErr.rawModelOutput.slice(0, 2000),
+          );
+        }
+        return NextResponse.json(
+          { error: scanErr.message },
+          { status: scanErr.status || 422 },
+        );
+      }
       const msg = friendlyAiError(scanErr);
       const status = /timed out/i.test(msg) ? 504 : 500;
       return NextResponse.json(

@@ -28,6 +28,29 @@ type CheckFeedback = {
   nextCheck: PublicCheck | null;
 };
 
+const CHECK_CLIENT_TIMEOUT_MS = 40_000;
+
+async function withClientTimeout<T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`${label} timed out. Tap Retry.`)),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export interface AdaptiveCheckProps {
   lessonId: string;
   initialCheck?: CheckQuestion | null;
@@ -59,12 +82,14 @@ export function AdaptiveCheck({ lessonId, initialCheck }: AdaptiveCheckProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await submitMasteryCheck(lessonId, trimmed, check.prompt);
+      const res = await withClientTimeout(
+        submitMasteryCheck(lessonId, trimmed, check.prompt),
+        CHECK_CLIENT_TIMEOUT_MS,
+        "Quick check",
+      );
       setFeedback(res.result);
       if (res.result.isCorrect) {
         setAnswer("");
-      } else if (res.result.nextCheck?.prompt) {
-        // Keep answer visible until they move on; next round replaces check.
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not check that answer.");
@@ -131,6 +156,16 @@ export function AdaptiveCheck({ lessonId, initialCheck }: AdaptiveCheckProps) {
               >
                 Check my understanding
               </Button>
+              {error ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void onSubmit()}
+                  disabled={loading || !answer.trim()}
+                >
+                  Retry
+                </Button>
+              ) : null}
               {check.hint ? (
                 <Button
                   type="button"
@@ -144,7 +179,9 @@ export function AdaptiveCheck({ lessonId, initialCheck }: AdaptiveCheckProps) {
               ) : null}
             </div>
             {showHint && check.hint ? (
-              <p className="text-sm text-foreground-muted">{check.hint}</p>
+              <div className="text-sm text-foreground-muted [&_p]:my-1">
+                <TeacherMarkdown content={check.hint} />
+              </div>
             ) : null}
           </>
         ) : null}
