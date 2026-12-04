@@ -2,7 +2,20 @@ import { NextResponse } from "next/server";
 import { AuthError, verifyBearerToken } from "@/lib/auth/verify-request";
 import { getAdminDb } from "@/lib/firebase/admin";
 import { getSignedVideoUrl } from "@/lib/storage/gcs";
+import { refundVideoCredits } from "@/lib/credits/credits";
 import type { VisualLessonPlan } from "@/lib/schemas/visualLesson";
+
+const STUCK_MS = 5 * 60 * 1000;
+const ACTIVE = new Set([
+  "QUEUED",
+  "PROCESSING",
+  "PLANNING",
+  "VERIFYING",
+  "VOICING",
+  "RECORDING",
+  "RENDERING",
+  "UPLOADING",
+]);
 
 async function signVisualPlan(
   plan: VisualLessonPlan | null | undefined,
@@ -22,6 +35,63 @@ async function signVisualPlan(
   return { ...plan, scenes };
 }
 
+/** If a job has been mid-pipeline > 5 min, mark failed and refund. */
+async function failStuckIfNeeded(
+  generationId: string,
+  generation: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const status = String(generation.status || "");
+  if (!ACTIVE.has(status)) return generation;
+
+  const updated = Date.parse(
+    String(generation.updatedAt || generation.createdAt || 0),
+  );
+  if (!Number.isFinite(updated) || Date.now() - updated < STUCK_MS) {
+    return generation;
+  }
+
+  const message =
+    "Visual lesson got stuck while planning. Credits refunded — tap Retry (free).";
+  const now = new Date().toISOString();
+  const ref = getAdminDb().collection("videoGenerations").doc(generationId);
+  await ref.set(
+    {
+      status: "FAILED",
+      errorMessage: message,
+      updatedAt: now,
+      phase: "failed_stuck_on_open",
+    },
+    { merge: true },
+  );
+
+  try {
+    await refundVideoCredits(String(generation.userId), generationId);
+    await ref.set(
+      {
+        status: "REFUNDED",
+        refundStatus: "REFUNDED",
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+    return {
+      ...generation,
+      status: "REFUNDED",
+      refundStatus: "REFUNDED",
+      errorMessage: message,
+      updatedAt: now,
+    };
+  } catch (err) {
+    console.error("stuck refund on open failed", err);
+    return {
+      ...generation,
+      status: "FAILED",
+      errorMessage: message,
+      updatedAt: now,
+    };
+  }
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -33,10 +103,29 @@ export async function GET(
     if (!snap.exists) {
       return NextResponse.json({ error: "Generation not found." }, { status: 404 });
     }
-    const generation = snap.data()!;
+    let generation = snap.data()! as Record<string, unknown>;
     if (generation.userId !== token.uid) {
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
     }
+
+    generation = await failStuckIfNeeded(id, generation);
+
+    // Also clear the user's other stuck jobs (e.g. prior 5-credit charges).
+    void (async () => {
+      try {
+        const others = await getAdminDb()
+          .collection("videoGenerations")
+          .where("userId", "==", token.uid)
+          .limit(20)
+          .get();
+        for (const doc of others.docs) {
+          if (doc.id === id) continue;
+          await failStuckIfNeeded(doc.id, doc.data() as Record<string, unknown>);
+        }
+      } catch (err) {
+        console.warn("bulk stuck cleanup skipped", err);
+      }
+    })();
 
     let videoUrl = generation.videoUrl as string | undefined;
     if (

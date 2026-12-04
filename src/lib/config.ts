@@ -1,8 +1,10 @@
 const DEFAULT_PROJECT_ID = "gdp-event-tcbkeb";
-/** Regional Vertex endpoint — "global" 404s publisher models on this project. */
-const DEFAULT_GEMINI_LOCATION = "us-central1";
+/**
+ * This project (gdp-event-tcbkeb) only exposes gemini-3.5-flash on location=global.
+ * Confirmed via GET /api/ai/health — us-central1 returns 0 models.
+ */
+const DEFAULT_GEMINI_LOCATION = "global";
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
-/** Never use gemini-2.5-flash / 1.5-flash — not enabled on gdp-event-tcbkeb. */
 const DEFAULT_GEMINI_FAST_MODEL = "gemini-3.5-flash";
 const DEFAULT_TEACHER_PERSONA = "Miss Ayesha";
 

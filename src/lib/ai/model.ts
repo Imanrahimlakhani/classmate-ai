@@ -5,19 +5,14 @@
 import { GoogleGenAI } from "@google/genai";
 import { config } from "@/lib/config";
 
-const FALLBACK_MODELS = [
+/** Probe / fallback order — health will pick the first that works. */
+export const FALLBACK_MODELS = [
   "gemini-3.5-flash",
-  "gemini-2.0-flash",
+  "gemini-2.5-flash",
   "gemini-2.0-flash-001",
+  "gemini-2.0-flash",
   "gemini-1.5-flash-002",
 ] as const;
-
-/** Models known broken / unavailable on this buildathon project. */
-const BLOCKED_MODELS = new Set([
-  "gemini-2.5-flash",
-  "gemini-1.5-flash",
-  "gemini-1.5-pro",
-]);
 
 export type GenerateContentParams = {
   model?: string;
@@ -25,59 +20,68 @@ export type GenerateContentParams = {
   config?: Record<string, unknown>;
 };
 
+export type ModelFailureLog = {
+  model: string;
+  location: string;
+  project: string;
+  status?: number | string;
+  message: string;
+  raw?: string;
+};
+
 type GeminiGlobals = typeof globalThis & {
   __classmateAiClient?: GoogleGenAI;
   __classmateAiClientKey?: string;
+  __classmateWorkingModel?: string;
 };
 
 function resolveModelId(preferred?: string): string {
+  const g = globalThis as GeminiGlobals;
   const raw = (
     preferred ||
+    g.__classmateWorkingModel ||
     process.env.GEMINI_MODEL ||
     process.env.MODEL_ID ||
     config.gemini.model ||
     "gemini-3.5-flash"
   ).trim();
-  if (BLOCKED_MODELS.has(raw)) {
-    console.warn(`[ai] blocked model "${raw}" → gemini-3.5-flash`);
-    return "gemini-3.5-flash";
-  }
   return raw;
 }
 
 function resolveFastModelId(): string {
+  const g = globalThis as GeminiGlobals;
   const raw = (
     process.env.GEMINI_FAST_MODEL ||
+    g.__classmateWorkingModel ||
     process.env.MODEL_ID ||
     config.gemini.fastModel ||
     resolveModelId()
   ).trim();
-  if (BLOCKED_MODELS.has(raw)) return resolveModelId();
   return raw;
 }
 
-function resolveLocation(): string {
-  const loc = (
+export function resolveLocation(): string {
+  // gdp-event-tcbkeb only serves gemini-3.5-flash on location=global.
+  return (
     process.env.GOOGLE_CLOUD_LOCATION ||
     config.gcp.location ||
-    "us-central1"
+    "global"
   ).trim();
-  // "global" often 404s publisher models on this project — prefer regional.
-  if (loc === "global" && !process.env.GEMINI_ALLOW_GLOBAL) {
-    return "us-central1";
-  }
-  return loc;
 }
 
-function clientCacheKey(): string {
+export function resolveProject(): string {
+  return config.gcp.projectId;
+}
+
+function clientCacheKey(location = resolveLocation()): string {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (apiKey) return `api:${apiKey.slice(0, 8)}`;
-  return `vertex:${config.gcp.projectId}:${resolveLocation()}`;
+  return `vertex:${resolveProject()}:${location}`;
 }
 
-export function getAiClient(): GoogleGenAI {
+export function getAiClient(location = resolveLocation()): GoogleGenAI {
   const g = globalThis as GeminiGlobals;
-  const key = clientCacheKey();
+  const key = clientCacheKey(location);
   if (g.__classmateAiClient && g.__classmateAiClientKey === key) {
     return g.__classmateAiClient;
   }
@@ -87,13 +91,25 @@ export function getAiClient(): GoogleGenAI {
     ? new GoogleGenAI({ apiKey })
     : new GoogleGenAI({
         vertexai: true,
-        project: config.gcp.projectId,
-        location: resolveLocation(),
+        project: resolveProject(),
+        location,
       });
 
   g.__classmateAiClient = client;
   g.__classmateAiClientKey = key;
   return client;
+}
+
+/** Force client rebuild (after env / health discovery). */
+export function resetAiClient(): void {
+  const g = globalThis as GeminiGlobals;
+  delete g.__classmateAiClient;
+  delete g.__classmateAiClientKey;
+}
+
+export function setWorkingModel(model: string): void {
+  const g = globalThis as GeminiGlobals;
+  g.__classmateWorkingModel = model;
 }
 
 /** @deprecated use getAiClient */
@@ -116,44 +132,108 @@ export function getGeminiModelName(): string {
 export function modelFallbackChain(preferred?: string): string[] {
   const primary = resolveModelId(preferred);
   const chain = [primary, ...FALLBACK_MODELS.filter((m) => m !== primary)];
-  return [...new Set(chain.filter((m) => !BLOCKED_MODELS.has(m)))];
+  return [...new Set(chain)];
+}
+
+export function extractModelError(err: unknown): {
+  status?: number | string;
+  message: string;
+  raw: string;
+} {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === "string"
+        ? err
+        : JSON.stringify(err);
+  let status: number | string | undefined;
+  let message = raw;
+
+  // Google GenAI often embeds JSON in the message
+  const jsonMatch = raw.match(/\{[\s\S]*"error"[\s\S]*\}/);
+  if (jsonMatch) {
+    try {
+      const parsed = JSON.parse(jsonMatch[0]) as {
+        error?: { code?: number; status?: string; message?: string };
+      };
+      status = parsed.error?.code ?? parsed.error?.status;
+      message = parsed.error?.message || raw;
+    } catch {
+      /* keep raw */
+    }
+  }
+  if (status === undefined) {
+    const codeMatch = raw.match(/\b(404|403|429|500|503)\b/);
+    if (codeMatch) status = Number(codeMatch[1]);
+  }
+  return { status, message, raw };
+}
+
+export function logModelFailure(
+  model: string,
+  err: unknown,
+  location = resolveLocation(),
+): ModelFailureLog {
+  const extracted = extractModelError(err);
+  const entry: ModelFailureLog = {
+    model,
+    location,
+    project: resolveProject(),
+    status: extracted.status,
+    message: extracted.message,
+    raw: extracted.raw.slice(0, 800),
+  };
+  console.error(
+    `[ai] FAIL model=${entry.model} location=${entry.location} project=${entry.project} status=${entry.status ?? "?"} message=${entry.message}`,
+  );
+  if (entry.raw && entry.raw !== entry.message) {
+    console.error(`[ai] FAIL raw=${entry.raw}`);
+  }
+  return entry;
 }
 
 function isRetryableModelError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err);
-  const lower = msg.toLowerCase();
+  const { status, message } = extractModelError(err);
+  const lower = message.toLowerCase();
+  const code = Number(status);
   return (
+    code === 404 ||
+    code === 429 ||
+    code === 500 ||
+    code === 503 ||
     lower.includes("not found") ||
     lower.includes("404") ||
     lower.includes("429") ||
     lower.includes("resource_exhausted") ||
     lower.includes("unavailable") ||
-    lower.includes("500") ||
-    lower.includes("503") ||
     lower.includes("deadline") ||
     lower.includes("publisher model")
   );
 }
 
 export function friendlyAiError(err: unknown): string {
-  const msg = err instanceof Error ? err.message : String(err);
-  if (/not found|publisher model|404/i.test(msg)) {
+  const { status, message } = extractModelError(err);
+  if (
+    Number(status) === 404 ||
+    /not found|publisher model/i.test(message)
+  ) {
     return "The AI model is temporarily unavailable. Tap Retry in a moment.";
   }
-  if (/429|resource_exhausted|quota/i.test(msg)) {
+  if (Number(status) === 429 || /resource_exhausted|quota/i.test(message)) {
     return "We're a bit busy right now. Wait a few seconds and Retry.";
   }
-  if (/timeout|deadline|aborted/i.test(msg)) {
+  if (/timeout|deadline|aborted/i.test(message)) {
     return "That took too long. Tap Retry — your question is saved.";
   }
-  if (/permission|403|unauth/i.test(msg)) {
+  if (Number(status) === 403 || /permission|unauth/i.test(message)) {
     return "AI access isn't configured for this project. Ask your admin to enable Vertex AI.";
   }
-  // Never dump raw JSON / stack to the UI
-  if (msg.trim().startsWith("{") || msg.includes('"error"')) {
+  if (message.trim().startsWith("{") || message.includes('"error"')) {
     return "Something went wrong on our side. Tap Retry.";
   }
-  return msg.length > 160 ? `${msg.slice(0, 157)}…` : msg || "Something went wrong. Tap Retry.";
+  return message.length > 160
+    ? `${message.slice(0, 157)}…`
+    : message || "Something went wrong. Tap Retry.";
 }
 
 /**
@@ -162,30 +242,119 @@ export function friendlyAiError(err: unknown): string {
 export async function generateWithFallback(
   params: GenerateContentParams,
 ): Promise<Awaited<ReturnType<GoogleGenAI["models"]["generateContent"]>>> {
-  const ai = getAiClient();
+  const location = resolveLocation();
+  const ai = getAiClient(location);
   const chain = modelFallbackChain(params.model);
   let lastError: unknown;
 
   for (let i = 0; i < chain.length; i++) {
     const model = chain[i]!;
     try {
-      return await ai.models.generateContent({
+      const result = await ai.models.generateContent({
         model,
         contents: params.contents as never,
         config: params.config as never,
       });
+      if (i > 0) {
+        console.info(`[ai] OK fallback model=${model} location=${location}`);
+        setWorkingModel(model);
+      }
+      return result;
     } catch (err) {
       lastError = err;
+      logModelFailure(model, err, location);
       const retry = isRetryableModelError(err) && i < chain.length - 1;
-      console.warn(
-        `[ai] model ${model} failed${retry ? ` → trying ${chain[i + 1]}` : ""}:`,
-        err instanceof Error ? err.message : err,
-      );
+      if (retry) {
+        console.warn(`[ai] → trying next model ${chain[i + 1]}`);
+      }
       if (!retry) break;
     }
   }
 
   throw new Error(friendlyAiError(lastError));
+}
+
+export type HealthProbeResult = {
+  model: string;
+  location: string;
+  ok: boolean;
+  ms: number;
+  status?: number | string;
+  message?: string;
+  sample?: string;
+};
+
+/** Try a 1-token ping against each model; returns first working + full report. */
+export async function probeModels(input?: {
+  models?: string[];
+  location?: string;
+}): Promise<{
+  location: string;
+  project: string;
+  mode: "vertex" | "api_key";
+  workingModel: string | null;
+  results: HealthProbeResult[];
+}> {
+  const location = input?.location || resolveLocation();
+  const models = input?.models?.length
+    ? input.models
+    : [...new Set([resolveModelId(), ...FALLBACK_MODELS])];
+  const mode = process.env.GEMINI_API_KEY?.trim() ? "api_key" : "vertex";
+  const ai = getAiClient(location);
+  const results: HealthProbeResult[] = [];
+  let workingModel: string | null = null;
+
+  for (const model of models) {
+    const started = Date.now();
+    try {
+      const res = await ai.models.generateContent({
+        model,
+        contents: "Reply with exactly: OK",
+        config: {
+          temperature: 0,
+          maxOutputTokens: 8,
+        },
+      });
+      const text =
+        res.text ||
+        res.candidates?.[0]?.content?.parts
+          ?.map((p) => ("text" in p ? String(p.text || "") : ""))
+          .join("") ||
+        "";
+      results.push({
+        model,
+        location,
+        ok: true,
+        ms: Date.now() - started,
+        sample: text.slice(0, 40),
+      });
+      if (!workingModel) {
+        workingModel = model;
+        setWorkingModel(model);
+      }
+      console.info(
+        `[ai] HEALTH ok model=${model} location=${location} ms=${Date.now() - started}`,
+      );
+    } catch (err) {
+      const logged = logModelFailure(model, err, location);
+      results.push({
+        model,
+        location,
+        ok: false,
+        ms: Date.now() - started,
+        status: logged.status,
+        message: logged.message,
+      });
+    }
+  }
+
+  return {
+    location,
+    project: resolveProject(),
+    mode,
+    workingModel,
+    results,
+  };
 }
 
 export const MODEL_ID = resolveModelId();

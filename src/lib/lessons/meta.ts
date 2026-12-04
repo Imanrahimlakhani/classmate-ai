@@ -6,7 +6,10 @@ export type LessonListStatus =
 
 export type LessonMode = "answer" | "guide" | "explain" | "visual";
 
-/** Prefer a short 3–6 word title — never paste the full question as H1. */
+/**
+ * Build a proper 3–6 word title. Never slice mid-sentence / mid-word.
+ * Prefer topic / subject; only fall back to a cleaned question phrase.
+ */
 export function deriveLessonTitle(doc: {
   title?: string | null;
   topic?: string | null;
@@ -14,34 +17,131 @@ export function deriveLessonTitle(doc: {
   extractedQuestion?: string | null;
   originalQuestion?: string | null;
 }): string {
-  const titled = doc.title?.trim();
-  if (titled && titled.length <= 48 && !/\?$/.test(titled)) {
-    return titled;
-  }
+  const titled = cleanTitleCandidate(doc.title);
+  if (titled) return titled;
 
-  const topic = doc.topic?.trim();
-  if (topic && topic.length <= 48) {
-    return topic;
-  }
+  const topic = cleanTitleCandidate(doc.topic);
+  if (topic) return topic;
 
-  const subject = doc.subject?.trim();
+  const subject = (doc.subject || "").trim();
   if (topic && subject) {
     const combo = `${subject}: ${topic}`;
-    if (combo.length <= 56) return combo;
+    if (wordCount(combo) <= 8) return combo;
   }
 
-  const q = (doc.extractedQuestion || doc.originalQuestion || "").trim();
-  if (!q) return "Untitled lesson";
+  const fromQuestion = titleFromQuestion(
+    doc.extractedQuestion || doc.originalQuestion || "",
+    subject,
+  );
+  return fromQuestion || "Lesson";
+}
 
-  // Turn a long question into a short label
-  const cleaned = q
-    .replace(/\s+/g, " ")
-    .replace(/^(solve|find|calculate|explain|what is|what are)\s+/i, "")
+function wordCount(s: string): number {
+  return s.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function cleanTitleCandidate(raw?: string | null): string | null {
+  const t = (raw || "").replace(/\s+/g, " ").trim();
+  if (!t) return null;
+  if (/\?$/.test(t)) return null;
+  // Reject long pasted questions
+  if (t.length > 56 || wordCount(t) > 8) return null;
+  // Reject mid-cut leftovers ending with conjunctions / articles
+  if (/\b(and|or|the|a|an|of|to|for|with|in|on|sharing)$/i.test(t)) return null;
+  return capitalizeTitle(t);
+}
+
+function titleFromQuestion(question: string, subject?: string): string {
+  const q = question.replace(/\s+/g, " ").trim();
+  if (!q) return subject ? `${subject} practice` : "Lesson";
+
+  // Known topic patterns → crisp titles
+  if (/partner|profit.?shar|interest on capital|partnership/i.test(q)) {
+    return "Partnership profit sharing";
+  }
+  if (/2x\s*-\s*5\s*=\s*-?x|solve.*equation|linear equation/i.test(q)) {
+    return "Solve linear equation";
+  }
+  if (/accelerat|velocity|m\/s|distance.*time|kinematics/i.test(q)) {
+    return "Motion velocity and distance";
+  }
+  if (/photosynthesis/i.test(q)) return "Photosynthesis explained";
+  if (/photosynth/i.test(q)) return "Photosynthesis basics";
+
+  let cleaned = q
+    .replace(
+      /^(solve|find|calculate|compute|explain|describe|what is|what are|how do|how does|record|determine)\s+/i,
+      "",
+    )
+    .replace(/[.?!].*$/, "")
+    .replace(/,.*/, "")
     .trim();
-  const words = cleaned.split(/\s+/).slice(0, 6);
-  let short = words.join(" ");
-  if (short.length > 42) short = `${short.slice(0, 39)}…`;
-  return short || "Lesson";
+
+  // Drop leading names-heavy openers that become "Ali and Bilal are…"
+  cleaned = cleaned.replace(
+    /^[A-Z][a-z]+(?:\s+and\s+[A-Z][a-z]+)?\s+(?:are|is|were|was)\s+/i,
+    "",
+  );
+
+  const stop = new Set([
+    "a",
+    "an",
+    "the",
+    "and",
+    "or",
+    "of",
+    "to",
+    "for",
+    "with",
+    "in",
+    "on",
+    "at",
+    "by",
+    "from",
+    "as",
+    "is",
+    "are",
+    "was",
+    "were",
+  ]);
+
+  const words = cleaned
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-zA-Z0-9$%/^-]/g, ""))
+    .filter(Boolean);
+
+  // Prefer 3–6 content words; never end on a stop word
+  const picked: string[] = [];
+  for (const w of words) {
+    if (picked.length >= 6) break;
+    if (picked.length >= 3 && stop.has(w.toLowerCase())) break;
+    picked.push(w);
+  }
+  while (picked.length && stop.has(picked[picked.length - 1]!.toLowerCase())) {
+    picked.pop();
+  }
+  if (picked.length < 2 && subject) {
+    return capitalizeTitle(`${subject} practice`);
+  }
+  if (picked.length < 2) return "Lesson practice";
+
+  // Clamp to 3–6 words when we have enough
+  const final =
+    picked.length > 6 ? picked.slice(0, 6) : picked.length >= 3 ? picked : picked;
+  return capitalizeTitle(final.join(" "));
+}
+
+function capitalizeTitle(s: string): string {
+  return s
+    .split(/\s+/)
+    .map((w) => {
+      if (/^[A-Z0-9]+$/.test(w)) return w;
+      if (w.length <= 2 && /^(of|to|in|on|or|a|an)$/i.test(w)) {
+        return w.toLowerCase();
+      }
+      return w.charAt(0).toUpperCase() + w.slice(1);
+    })
+    .join(" ");
 }
 
 export function deriveLessonSummary(doc: {
@@ -61,6 +161,7 @@ export function deriveLessonSummary(doc: {
 
 export function deriveLessonStatus(doc: {
   status?: string | null;
+  saved?: boolean | null;
   mastery?: { status?: string } | null;
   guideState?: { currentStepIndex?: number; steps?: unknown[] } | null;
   mode?: string | null;
@@ -68,26 +169,22 @@ export function deriveLessonStatus(doc: {
   if (doc.status === "mastered" || doc.mastery?.status === "mastered") {
     return "mastered";
   }
-  if (
-    doc.status === "needs_review" ||
-    doc.mastery?.status === "needs_review" ||
-    doc.mastery?.status === "struggling"
-  ) {
+  if (doc.status === "needs_review" || doc.mastery?.status === "needs_review") {
     return "needs_review";
   }
-  if (doc.status === "saved") return "saved";
+  if (doc.status === "saved" || doc.saved) {
+    return "saved";
+  }
   if (doc.mode === "guide" && doc.guideState) {
     const total = doc.guideState.steps?.length ?? 0;
     const idx = doc.guideState.currentStepIndex ?? 0;
-    if (total > 0 && idx < total - 1) return "in_progress";
+    if (total > 0 && idx >= total) return "mastered";
   }
-  return (doc.status as LessonListStatus) || "in_progress";
+  return "in_progress";
 }
 
-export function deriveVerified(doc: {
-  verified?: boolean;
-  verificationStatus?: string | null;
-}): boolean {
+// re-export helpers used below — keep file self-contained for prior imports
+function deriveVerified(doc: { verificationStatus?: string | null; verified?: boolean }): boolean {
   if (typeof doc.verified === "boolean") return doc.verified;
   return (
     doc.verificationStatus === "VERIFIED" ||
@@ -95,16 +192,12 @@ export function deriveVerified(doc: {
   );
 }
 
-export function deriveMasteryScore(doc: {
+function deriveMasteryScore(doc: {
   masteryScore?: number | null;
-  mastery?: { status?: string; currentCheck?: { score?: number } } | null;
+  mastery?: { score?: number } | null;
 }): number {
   if (typeof doc.masteryScore === "number") return doc.masteryScore;
-  if (typeof doc.mastery?.currentCheck?.score === "number") {
-    return doc.mastery.currentCheck.score;
-  }
-  if (doc.mastery?.status === "mastered") return 1;
-  if (doc.mastery?.status === "needs_review") return 0.35;
+  if (typeof doc.mastery?.score === "number") return doc.mastery.score;
   return 0.5;
 }
 
@@ -139,35 +232,36 @@ export function buildLessonListMeta(doc: Record<string, unknown>) {
 export function lessonShellFields(input: {
   uid: string;
   lesson: {
+    subject?: string;
     topic?: string;
     extractedQuestion?: string;
     originalQuestion?: string;
-    explanationIntroduction?: string;
-    sections?: Array<{ body?: string }>;
     verificationStatus?: string;
-    subject?: string;
   };
   mode: "answer" | "guide" | "explain";
   explanationMode?: string;
   now: string;
 }) {
-  const title = deriveLessonTitle(input.lesson);
-  const summary = deriveLessonSummary(input.lesson);
-  const verified = deriveVerified(input.lesson);
+  const title = deriveLessonTitle({
+    topic: input.lesson.topic,
+    subject: input.lesson.subject,
+    extractedQuestion: input.lesson.extractedQuestion,
+    originalQuestion: input.lesson.originalQuestion,
+  });
   return {
-    uid: input.uid,
     userId: input.uid,
+    uid: input.uid,
     title,
-    summary,
-    status: "in_progress" as const,
-    masteryScore: 0.45,
-    verified,
-    thumbnail: null as string | null,
-    saved: false,
+    summary: deriveLessonSummary(input.lesson as never),
+    subject: input.lesson.subject || "General",
+    topic: input.lesson.topic || "",
     mode: input.mode,
     explanationMode:
       input.explanationMode === "video" ? "video" : "written",
-    listSubject: input.lesson.subject || "General",
+    status: "in_progress" as const,
+    verified:
+      input.lesson.verificationStatus === "VERIFIED" ||
+      input.lesson.verificationStatus === "PARTIALLY_VERIFIED",
     updatedAt: input.now,
   };
 }
