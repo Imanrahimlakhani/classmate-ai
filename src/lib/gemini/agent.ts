@@ -300,7 +300,7 @@ export async function runTeachingAgent(input: {
   explanationMode: ExplanationMode;
   learningLevel?: string;
   learnerContext?: string;
-  mode?: "guide" | "explain";
+  mode?: "answer" | "guide" | "explain";
   onProgress?: AgentProgressHandler;
 }): Promise<LessonContent> {
   const ai = getGenAI();
@@ -456,7 +456,14 @@ Then return ONLY the structured lesson JSON.`,
         };
         const toolName = String(call.name || "tool");
         const args = (call.args || {}) as Record<string, unknown>;
-        const result = await executeTool(toolName, args);
+        let result: unknown;
+        try {
+          result = await executeTool(toolName, args);
+        } catch (err) {
+          result = {
+            error: err instanceof Error ? err.message : "Tool failed",
+          };
+        }
         const summary = summarizeToolUse(toolName, args, result);
 
         const isPlan = toolName === "lesson_planner_notes";

@@ -86,7 +86,7 @@ export default function SignupPage() {
   });
 
   useEffect(() => {
-    if (loading || !user) return;
+    if (loading || !user || !profile) return;
     router.replace(resolveAuthDestination(user, profile));
   }, [loading, user, profile, router]);
 

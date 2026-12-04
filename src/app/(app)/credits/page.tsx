@@ -66,7 +66,7 @@ export default function CreditsPage() {
       <section className="rounded-[var(--radius-card)] border border-border bg-surface p-5 space-y-3">
         <h2 className="font-semibold">What costs credits?</h2>
         <ul className="text-sm text-foreground-muted space-y-1">
-          <li>🧭 Guide me — free</li>
+          <li>✓ Tell answer — free</li>
           <li>📖 Explain — free</li>
           <li>
             🎬 Visual lesson — {config.credits.videoCost} credits each

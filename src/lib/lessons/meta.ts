@@ -4,7 +4,7 @@ export type LessonListStatus =
   | "needs_review"
   | "saved";
 
-export type LessonMode = "guide" | "explain" | "visual";
+export type LessonMode = "answer" | "guide" | "explain" | "visual";
 
 export function deriveLessonTitle(doc: {
   title?: string | null;
@@ -91,9 +91,11 @@ export function buildLessonListMeta(doc: Record<string, unknown>) {
   const resolvedMode: LessonMode =
     explanationMode === "video" || doc.hasVisual
       ? "visual"
-      : mode === "guide"
-        ? "guide"
-        : "explain";
+      : mode === "answer"
+        ? "answer"
+        : mode === "guide"
+          ? "guide"
+          : "explain";
 
   return {
     title: deriveLessonTitle(doc as never),
@@ -122,7 +124,7 @@ export function lessonShellFields(input: {
     verificationStatus?: string;
     subject?: string;
   };
-  mode: "guide" | "explain";
+  mode: "answer" | "guide" | "explain";
   explanationMode?: string;
   now: string;
 }) {

@@ -79,11 +79,15 @@ export async function ensureUserWithBonus(
       if (input.emailVerified === true && !data.emailVerified) {
         updates.emailVerified = true;
       }
+      const nestedComplete = Boolean(
+        (data.profile as { onboardingCompleted?: boolean } | undefined)
+          ?.onboardingCompleted,
+      );
       if (data.onboardingComplete === undefined) {
-        updates.onboardingComplete = Boolean(
-          (data.profile as { onboardingCompleted?: boolean } | undefined)
-            ?.onboardingCompleted,
-        );
+        updates.onboardingComplete = nestedComplete;
+      } else if (nestedComplete && data.onboardingComplete !== true) {
+        // Heal legacy docs where nested profile is complete but root flag is false.
+        updates.onboardingComplete = true;
       }
       if (data.stage === undefined) {
         updates.stage = null;

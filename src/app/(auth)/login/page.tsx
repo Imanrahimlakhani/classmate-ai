@@ -74,6 +74,9 @@ function LoginForm() {
 
   useEffect(() => {
     if (loading || !user) return;
+    // Wait for Firestore profile so we don't bounce verified/onboarded
+    // users back through OTP or onboarding on every login.
+    if (!profile) return;
     const dest = resolveAuthDestination(user, profile);
     const next = searchParams.get("next");
     if (dest === "/app" && next?.startsWith("/")) {

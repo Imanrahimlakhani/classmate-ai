@@ -7,7 +7,10 @@ import { AuthLoadingSkeleton } from "@/components/auth/AuthLoadingSkeleton";
 import { Button } from "@/components/ui/Button";
 import { resolveAuthDestination } from "@/lib/auth/post-auth";
 
-function isVerified(user: NonNullable<ReturnType<typeof useAuth>["user"]>, profile: ReturnType<typeof useAuth>["profile"]) {
+function isVerified(
+  user: NonNullable<ReturnType<typeof useAuth>["user"]>,
+  profile: ReturnType<typeof useAuth>["profile"],
+) {
   return (
     user.emailVerified ||
     user.providerData.some((p) => p.providerId === "google.com") ||
@@ -46,13 +49,14 @@ export function AuthGate({
       return;
     }
 
+    // Never decide verify/onboarding until Firestore profile is loaded
+    // (or we've timed out / errored). Avoids OTP + onboarding on every login.
+    if (!profile && !profileWaitExpired && !error) return;
+
     if (!isVerified(user, profile) && !allowUnverified) {
       if (pathname !== "/verify-email") router.replace("/verify-email");
       return;
     }
-
-    // Wait for profile before deciding onboarding vs app (unless timed out / error).
-    if (!profile && !profileWaitExpired && !error) return;
 
     const destination = resolveAuthDestination(user, profile);
     if (
@@ -82,12 +86,8 @@ export function AuthGate({
     return <AuthLoadingSkeleton label="Redirecting to log in" />;
   }
 
-  if (!isVerified(user, profile) && !allowUnverified) {
-    return <AuthLoadingSkeleton label="Email verification required" />;
-  }
-
   if (!profile && !profileWaitExpired && !error) {
-    return <AuthLoadingSkeleton />;
+    return <AuthLoadingSkeleton label="Loading your profile" />;
   }
 
   if (!profile && (error || profileWaitExpired)) {
@@ -101,6 +101,10 @@ export function AuthGate({
         </Button>
       </div>
     );
+  }
+
+  if (!isVerified(user, profile) && !allowUnverified) {
+    return <AuthLoadingSkeleton label="Email verification required" />;
   }
 
   const destination = resolveAuthDestination(user, profile);

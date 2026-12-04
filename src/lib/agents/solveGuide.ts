@@ -273,7 +273,14 @@ Use calculator/symbolic_math tools to verify. Then return ONLY JSON for the guid
         };
         const toolName = String(call.name || "tool");
         const args = (call.args || {}) as Record<string, unknown>;
-        const result = await executeTool(toolName, args);
+        let result: unknown;
+        try {
+          result = await executeTool(toolName, args);
+        } catch (err) {
+          result = {
+            error: err instanceof Error ? err.message : "Tool failed",
+          };
+        }
         toolParts.push({
           functionResponse: {
             name: toolName,

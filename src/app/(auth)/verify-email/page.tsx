@@ -13,7 +13,10 @@ import { Button } from "@/components/ui/Button";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { ApiError, sendEmailOtp, verifyEmailOtp } from "@/lib/api/client";
 import { maskEmail } from "@/lib/auth/otp-client";
-import { resolveAuthDestination } from "@/lib/auth/post-auth";
+import {
+  establishSession,
+  resolveAuthDestination,
+} from "@/lib/auth/post-auth";
 import { getClientAuth } from "@/lib/firebase/client";
 import { config } from "@/lib/config";
 
@@ -82,14 +85,19 @@ function VerifyEmailInner() {
 
   useEffect(() => {
     if (!user) return;
+    // Wait for profile so returning logins with Firestore emailVerified
+    // don't auto-send another OTP.
     if (
       user.emailVerified ||
       user.providerData.some((p) => p.providerId === "google.com") ||
       profile?.emailVerified
     ) {
-      router.replace(resolveAuthDestination(user, profile));
+      if (profile) {
+        router.replace(resolveAuthDestination(user, profile));
+      }
       return;
     }
+    if (!profile) return;
     if (sentOnce.current) return;
     sentOnce.current = true;
     void sendCode();
@@ -127,11 +135,19 @@ function VerifyEmailInner() {
     try {
       await verifyEmailOtp(code);
       const current = getClientAuth().currentUser;
-      if (current) await current.reload();
+      if (!current) {
+        router.replace("/login");
+        return;
+      }
+      await current.reload();
+      await current.getIdToken(true);
+      await establishSession(current);
+      const { syncUserProfile } = await import("@/lib/auth/post-auth");
+      const nextProfile = await syncUserProfile(current);
       await refreshProfile();
       confetti({ particleCount: 120, spread: 70, origin: { y: 0.65 } });
       toast.success("Email verified!");
-      router.replace("/onboarding");
+      router.replace(resolveAuthDestination(current, nextProfile));
     } catch (err) {
       const message =
         err instanceof ApiError

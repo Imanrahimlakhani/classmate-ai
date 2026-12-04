@@ -8,6 +8,7 @@ import {
 } from "@/lib/auth/otp";
 import { rateLimit } from "@/lib/rate-limit";
 import { config } from "@/lib/config";
+import { getUserProfile } from "@/lib/credits/credits";
 
 export const runtime = "nodejs";
 
@@ -31,6 +32,15 @@ export async function POST(request: Request) {
     }
 
     if (token.email_verified) {
+      return NextResponse.json({
+        alreadyVerified: true,
+        maskedEmail: maskEmail(email),
+      });
+    }
+
+    // Firestore may already mark verified even if the ID token is stale.
+    const profile = await getUserProfile(token.uid);
+    if (profile?.emailVerified) {
       return NextResponse.json({
         alreadyVerified: true,
         maskedEmail: maskEmail(email),

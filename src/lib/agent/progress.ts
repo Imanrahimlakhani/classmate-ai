@@ -46,7 +46,7 @@ export type AgentProgressEvent =
         extractedQuestion: string;
         sections: Array<{ heading: string; body: string }>;
         finalAnswer: string;
-        mode?: "guide" | "explain";
+        mode?: "answer" | "guide" | "explain";
         intro?: string;
         keyIdeas?: string[];
       };
@@ -116,6 +116,7 @@ export function summarizeToolUse(
   const r = result as Record<string, unknown> | null;
   switch (name) {
     case "calculator":
+      if (r?.error) return `Calculator skipped: ${String(r.error)}`.slice(0, 120);
       return `${String(args.expression ?? "?")} → ${String(r?.result ?? "?")}`;
     case "symbolic_math":
     case "symbolicMath":

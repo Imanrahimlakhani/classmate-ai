@@ -93,7 +93,7 @@ export const INTERESTS = [
 
 export type LearnerLanguage = "en" | "ur" | "mix";
 export type LearnerScript = "latin" | "urdu" | "roman";
-export type TeachingMode = "guide" | "explain";
+export type TeachingMode = "answer" | "explain" | "guide";
 export type LearnerStage =
   | "school"
   | "secondary"

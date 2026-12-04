@@ -115,20 +115,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const message =
           err instanceof Error ? err.message : "Could not load your profile";
         setError(message);
-        setProfile({
-          uid: nextUser.uid,
-          email: nextUser.email || "",
-          displayName: fallbackDisplayName(nextUser),
-          photoURL: nextUser.photoURL,
-          credits: 0,
-          preferredLanguage: "en",
-          learningLevel: "intermediate",
-          emailVerified: Boolean(nextUser.emailVerified),
-          onboardingComplete: false,
-          registrationBonusAwarded: false,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
+        // Keep profile null so AuthGate waits / retries instead of
+        // forcing verify-email or onboarding from a fake incomplete stub.
+        setProfile(null);
       }
     });
 

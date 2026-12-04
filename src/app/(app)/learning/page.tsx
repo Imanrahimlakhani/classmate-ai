@@ -237,6 +237,7 @@ function LearningPageInner() {
         >
           <option value="all">All types</option>
           <option value="explain">Lessons</option>
+          <option value="answer">Tell answer</option>
           <option value="guide">Guided problems</option>
           <option value="visual">Visual lessons</option>
         </select>
@@ -369,6 +370,8 @@ function LessonCard({
   const modeIcon =
     lesson.mode === "visual" ? (
       <Film className="h-3.5 w-3.5" />
+    ) : lesson.mode === "answer" ? (
+      <span className="text-[10px] font-semibold">Ans</span>
     ) : lesson.mode === "guide" ? (
       <Compass className="h-3.5 w-3.5" />
     ) : null;

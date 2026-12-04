@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const TeachingModeSchema = z.enum(["guide", "explain"]);
+export const TeachingModeSchema = z.enum(["answer", "explain", "guide"]);
 
 export const GuideStepSchema = z.object({
   id: z.string().min(1).default("step"),

@@ -109,7 +109,9 @@ export function QuestionComposer({
   const [teachMode, setTeachMode] = useState<TeachingMode>(() => {
     if (typeof window === "undefined") return "explain";
     const saved = window.localStorage.getItem("classmate_teach_mode");
-    return saved === "guide" || saved === "explain" ? saved : "explain";
+    if (saved === "answer" || saved === "explain") return saved;
+    if (saved === "guide") return "answer";
+    return "explain";
   });
   const [teachModeTouched, setTeachModeTouched] = useState(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -221,8 +223,8 @@ export function QuestionComposer({
     setAgentStatus(
       wantVisual
         ? "Building your visual lesson…"
-        : lessonTeachMode === "guide"
-          ? "Preparing guided steps…"
+        : lessonTeachMode === "answer"
+          ? "Finding the answer…"
           : "ClassMate AI agent is working…",
     );
     const proceed =
@@ -279,8 +281,8 @@ export function QuestionComposer({
             setAgentStatus(
               inlineLesson
                 ? "Lesson ready"
-                : lessonTeachMode === "guide"
-                  ? "Guide ready — opening…"
+                : lessonTeachMode === "answer"
+                  ? "Answer ready…"
                   : "Explanation ready — opening full lesson…",
             );
             requestAnimationFrame(() => {
@@ -498,7 +500,7 @@ export function QuestionComposer({
         >
           {(
             [
-              ["guide", "🧭 Guide me"],
+              ["answer", "✓ Tell answer"],
               ["explain", "📖 Explain"],
               ...(VIDEO_ENABLED
                 ? ([["video", `🎬 Visual (${config.credits.videoCost} cr)`]] as const)
@@ -524,7 +526,7 @@ export function QuestionComposer({
                   }
                   setMode("written");
                   setTeachModeTouched(true);
-                  setTeachMode(id);
+                  setTeachMode(id as TeachingMode);
                 }}
               >
                 {label}

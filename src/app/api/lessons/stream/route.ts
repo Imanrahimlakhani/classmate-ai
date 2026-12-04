@@ -14,6 +14,7 @@ import {
   guidePlanToLessonFields,
   solveGuide,
 } from "@/lib/agents/solveGuide";
+import { solveAnswerOnly } from "@/lib/agents/solveAnswer";
 import { normalizeLessonContent } from "@/lib/schemas/lesson";
 import { lessonShellFields } from "@/lib/lessons/meta";
 import type { AgentProgressEvent } from "@/lib/agent/progress";
@@ -135,7 +136,9 @@ export async function POST(request: Request) {
   const mode: TeachingMode =
     explanationMode === "video"
       ? "explain"
-      : body.mode === "guide" || body.mode === "explain"
+      : body.mode === "answer" ||
+          body.mode === "guide" ||
+          body.mode === "explain"
         ? body.mode
         : inferTeachingMode(question, inputType);
 
@@ -151,9 +154,11 @@ export async function POST(request: Request) {
         send({
           type: "status",
           message:
-            mode === "guide"
-              ? "Guide mode — we'll solve this step by step…"
-              : "Explain mode — preparing a clear lesson…",
+            mode === "answer"
+              ? "Tell Answer — finding the result…"
+              : mode === "guide"
+                ? "Guide mode — we'll solve this step by step…"
+                : "Explain mode — preparing a clear lesson…",
         });
 
         const [user, learner] = await Promise.all([
@@ -185,6 +190,52 @@ export async function POST(request: Request) {
           if (assessment.extractedText && !question.trim()) {
             question = assessment.extractedText;
           }
+        }
+
+        if (mode === "answer") {
+          const lesson = await solveAnswerOnly({
+            question: question.trim(),
+            imageBase64,
+            mimeType,
+            language,
+            inputType,
+            learnerContext,
+            onProgress: (event) => send(event),
+          });
+          const lessonId = randomUUID();
+          const now = new Date().toISOString();
+          const document = stripUndefined({
+            lessonId,
+            ...lesson,
+            ...lessonShellFields({
+              uid: token.uid,
+              lesson,
+              mode: "answer",
+              explanationMode: "written",
+              now,
+            }),
+            createdAt: now,
+            clarificationNeeded: false,
+          });
+          await getAdminDb().collection("lessons").doc(lessonId).set(document);
+
+          send({
+            type: "lesson",
+            lessonId,
+            preview: {
+              subject: lesson.subject,
+              topic: lesson.topic,
+              extractedQuestion: lesson.extractedQuestion,
+              sections: (lesson.sections || []).slice(0, 1).map((s) => ({
+                heading: s.heading,
+                body: s.body,
+              })),
+              finalAnswer: lesson.finalAnswer,
+              mode: "answer",
+            },
+          } as AgentProgressEvent);
+          send({ type: "complete", lessonId });
+          return;
         }
 
         if (mode === "guide") {

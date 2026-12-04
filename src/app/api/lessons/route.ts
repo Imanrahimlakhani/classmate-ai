@@ -120,8 +120,12 @@ export async function POST(request: Request) {
         (String(form.get("explanationMode") || "written") as ExplanationMode) ||
         "written";
       const modeField = String(form.get("mode") || "");
-      if (modeField === "guide" || modeField === "explain") {
-        requestedMode = modeField;
+      if (
+        modeField === "answer" ||
+        modeField === "guide" ||
+        modeField === "explain"
+      ) {
+        requestedMode = modeField as TeachingMode;
       }
       const file = form.get("image");
       if (file && typeof file !== "string") {
@@ -195,12 +199,41 @@ export async function POST(request: Request) {
       learner.learning || profile?.learning,
     );
     const mode: TeachingMode =
-      requestedMode === "guide" || requestedMode === "explain"
+      requestedMode === "answer" ||
+      requestedMode === "guide" ||
+      requestedMode === "explain"
         ? requestedMode
         : inferTeachingMode(question, inputType);
 
     const lessonId = randomUUID();
     const now = new Date().toISOString();
+
+    if (mode === "answer") {
+      const { solveAnswerOnly } = await import("@/lib/agents/solveAnswer");
+      const lesson = await solveAnswerOnly({
+        question: question.trim(),
+        imageBase64,
+        mimeType,
+        language,
+        inputType,
+        learnerContext,
+      });
+      const document = {
+        lessonId,
+        ...lesson,
+        ...lessonShellFields({
+          uid: token.uid,
+          lesson,
+          mode: "answer",
+          explanationMode: "written",
+          now,
+        }),
+        createdAt: now,
+        clarificationNeeded: false,
+      };
+      await getAdminDb().collection("lessons").doc(lessonId).set(document);
+      return NextResponse.json({ lesson: document });
+    }
 
     if (mode === "guide") {
       const { plan, verificationReport } = await solveGuide({

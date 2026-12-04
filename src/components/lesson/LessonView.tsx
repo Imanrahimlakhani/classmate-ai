@@ -85,6 +85,7 @@ export function LessonView({
     content.mode === "guide" &&
     Array.isArray(content.guideSteps) &&
     content.guideSteps.length > 0;
+  const isAnswerOnly = content.mode === "answer";
 
   const sections = content.sections?.length
     ? content.sections
@@ -325,7 +326,33 @@ export function LessonView({
         />
       ) : null}
 
-      {!isGuide && (!preferVisual || showWrittenNotes) ? (
+      {isAnswerOnly && (!preferVisual || showWrittenNotes) ? (
+        <article className="rounded-3xl border border-border bg-surface px-5 py-6 sm:px-8 sm:py-8 shadow-[var(--shadow-soft)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 className="font-display text-xl font-semibold">Answer</h2>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={copyExplanation}
+            >
+              <Copy className="h-4 w-4" aria-hidden />
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+          <p className="text-xs uppercase tracking-wide text-foreground-muted mb-3">
+            Tell Answer · no explanation
+          </p>
+          <div className="rounded-2xl border border-primary/20 bg-primary-soft/40 px-4 py-4">
+            <TeacherMarkdown content={content.finalAnswer} />
+          </div>
+          <p className="mt-4 text-sm text-foreground-muted">
+            Want the full lesson? Ask again with Explain or Visual.
+          </p>
+        </article>
+      ) : null}
+
+      {!isGuide && !isAnswerOnly && (!preferVisual || showWrittenNotes) ? (
         <>
           <article className="rounded-3xl border border-border bg-surface px-5 py-6 sm:px-8 sm:py-8 shadow-[var(--shadow-soft)]">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-6">

@@ -37,6 +37,7 @@ import {
 } from "@/lib/learner/onboarding-data";
 import {
   emptyLearnerProfile,
+  hasCompletedOnboarding,
   preferredLanguageFromLearner,
   type LearnerLanguage,
   type LearnerProfile,
@@ -172,7 +173,25 @@ export function OnboardingFlow({
   });
 
   useEffect(() => {
+    if (reopen) return;
+    const done =
+      Boolean(profile?.onboardingComplete) ||
+      hasCompletedOnboarding(profile?.profile);
+    if (!done) return;
+    try {
+      window.localStorage.removeItem("classmate_onboarding_draft");
+    } catch {
+      /* ignore */
+    }
+    router.replace("/app");
+  }, [profile, reopen, router]);
+
+  useEffect(() => {
     if (typeof window === "undefined") return;
+    const done =
+      Boolean(profile?.onboardingComplete) ||
+      hasCompletedOnboarding(profile?.profile);
+    if (done && !reopen) return;
     try {
       const raw = window.localStorage.getItem("classmate_onboarding_draft");
       if (!raw) return;

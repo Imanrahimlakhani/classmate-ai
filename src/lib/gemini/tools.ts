@@ -38,14 +38,30 @@ export function calculator(expression: string): {
   expression: string;
   result: number | string;
 } {
-  const trimmed = expression.trim();
+  let trimmed = expression.trim();
+  if (!trimmed) throw new Error("Expression is empty.");
+
+  // Models often pass "2 * 5 = 10" — evaluate the left-hand side only.
+  const eqIdx = trimmed.indexOf("=");
+  if (eqIdx > 0) {
+    trimmed = trimmed.slice(0, eqIdx).trim();
+  }
+  // Drop trailing claimed results after ≈ or →
+  trimmed = trimmed.split(/[≈→]/)[0]?.trim() || trimmed;
+
   if (!trimmed) throw new Error("Expression is empty.");
   if (DISALLOWED_CALC_CHARS.test(trimmed)) {
     throw new Error("Expression contains unsupported characters.");
   }
 
   const normalized = trimmed.replace(/\^/g, "**");
-  const result = evaluate(normalized) as number | string | bigint;
+  let result: number | string | bigint;
+  try {
+    result = evaluate(normalized) as number | string | bigint;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Invalid expression";
+    throw new Error(`Calculator could not evaluate "${trimmed}": ${msg}`);
+  }
 
   if (typeof result === "number") {
     if (!Number.isFinite(result)) throw new Error("Result is not finite.");

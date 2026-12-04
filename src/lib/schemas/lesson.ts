@@ -103,8 +103,8 @@ export const LessonContentSchema = z.object({
   visualAids: z.array(VisualAidSchema).default([]),
   videoScript: z.string().min(1),
   videoScenes: z.array(VideoSceneSchema).min(3),
-  /** Adaptive teacher: guide (Socratic) vs explain (concept). */
-  mode: z.enum(["guide", "explain"]).optional(),
+  /** Adaptive teacher: answer-only, explain, or legacy guide. */
+  mode: z.enum(["answer", "explain", "guide"]).optional(),
   /** 2–6 bullet ideas for teach-back / memory. */
   keyIdeas: z.array(z.string()).default([]),
   /** Hidden verified steps for Guide mode. */
@@ -454,7 +454,7 @@ export function normalizeLessonContent(raw: unknown): LessonContent {
     ].filter(Boolean);
   }
 
-  if (obj.mode !== "guide" && obj.mode !== "explain") {
+  if (obj.mode !== "answer" && obj.mode !== "guide" && obj.mode !== "explain") {
     delete obj.mode;
   }
 

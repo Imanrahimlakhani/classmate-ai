@@ -116,7 +116,7 @@ export interface LessonSummary {
   status?: "in_progress" | "mastered" | "needs_review" | "saved";
   masteryScore?: number;
   verified?: boolean;
-  mode?: "guide" | "explain" | "visual";
+  mode?: "answer" | "guide" | "explain" | "visual";
   thumbnail?: string | null;
   saved?: boolean;
   uid?: string;
@@ -129,7 +129,7 @@ export interface CreateLessonPayload {
   inputType: "TEXT" | "CAMERA" | "UPLOAD";
   imageBase64?: string;
   mimeType?: string;
-  mode?: "guide" | "explain";
+  mode?: "answer" | "guide" | "explain";
   forceAssessProceed?: boolean;
 }
 
