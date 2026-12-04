@@ -264,9 +264,34 @@ export function LessonView({
             <VisualLessonHost
               generationId={generationId}
               lessonId={lessonId}
+              language={content.language === "ur" ? "ur" : "en"}
+              subject={content.subject || content.topic || "General"}
+              questionPreview={
+                content.extractedQuestion || content.originalQuestion || ""
+              }
+              sneakPeek={
+                content.finalAnswer
+                  ? content.finalAnswer.replace(/\s+/g, " ").slice(0, 80)
+                  : null
+              }
+              onOpenNotes={() => setShowWrittenNotes(true)}
             />
           ) : videoLoading || autoStartVisual ? (
-            <VisualLessonHost generationId="" lessonId={lessonId} />
+            <VisualLessonHost
+              generationId=""
+              lessonId={lessonId}
+              language={content.language === "ur" ? "ur" : "en"}
+              subject={content.subject || content.topic || "General"}
+              questionPreview={
+                content.extractedQuestion || content.originalQuestion || ""
+              }
+              sneakPeek={
+                content.finalAnswer
+                  ? content.finalAnswer.replace(/\s+/g, " ").slice(0, 80)
+                  : null
+              }
+              onOpenNotes={() => setShowWrittenNotes(true)}
+            />
           ) : (
             <p className="text-sm text-foreground-muted">
               Get an animated, narrated visual walkthrough — equations step by

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { LessonPageClient } from "./LessonPageClient";
-import { Spinner } from "@/components/ui/Spinner";
+import { TeacherPrepStage } from "@/components/teacher/TeacherPrepStage";
 
 export default async function LessonPage({
   params,
@@ -11,8 +11,13 @@ export default async function LessonPage({
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-[60vh] items-center justify-center">
-          <Spinner label="Loading lesson" />
+        <div className="mx-auto w-full max-w-[1100px] px-4 py-8">
+          <TeacherPrepStage
+            phase="explaining"
+            progressPct={20}
+            progressLabel="Opening your lesson"
+            language="en"
+          />
         </div>
       }
     >

@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { AuthGate } from "@/components/auth/AuthGate";
 import { AppShell } from "@/components/app/AppShell";
 import { LessonView } from "@/components/lesson/LessonView";
-import { AuthLoadingSkeleton } from "@/components/auth/AuthLoadingSkeleton";
+import { TeacherPrepStage } from "@/components/teacher/TeacherPrepStage";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { ApiError, getLesson, type LessonDetailResponse } from "@/lib/api/client";
 
@@ -87,7 +87,12 @@ export function LessonPageClient({ lessonId }: { lessonId: string }) {
             </Link>
           </div>
           {authLoading || loading ? (
-            <AuthLoadingSkeleton label="Loading lesson" />
+            <TeacherPrepStage
+              phase="explaining"
+              progressPct={40}
+              progressLabel="Opening your lesson"
+              language="en"
+            />
           ) : error || !lesson ? (
             <p className="text-center text-foreground-muted" role="alert">
               {error ?? "This lesson could not be loaded."}

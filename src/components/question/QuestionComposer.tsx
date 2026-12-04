@@ -21,6 +21,7 @@ import {
 } from "@/components/lesson/AgentProcessPanel";
 import type { AgentStepState } from "@/lib/agent/progress";
 import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
+import { TeacherPrepStage } from "@/components/teacher/TeacherPrepStage";
 import { InputAssessBanner } from "@/components/lesson/InputAssessBanner";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/Button";
@@ -628,13 +629,54 @@ export function QuestionComposer({
         </div>
       ) : null}
 
-      {agentSteps ? (
-        <div ref={previewRef}>
+      {scanning ? (
+        <TeacherPrepStage
+          variant="scan"
+          phase="scanning"
+          progressPct={55}
+          progressLabel="Scanning your page…"
+          language={language === "ur" ? "ur" : "en"}
+          subject="Worksheet"
+          scanImageUrl={imagePreview}
+        />
+      ) : null}
+
+      {agentSteps && !scanning ? (
+        <div ref={previewRef} className="space-y-3">
+          <TeacherPrepStage
+            variant="compact"
+            phase={
+              mode === "video"
+                ? "understanding"
+                : teachMode === "explain"
+                  ? "explaining"
+                  : "understanding"
+            }
+            progressPct={
+              agentSteps.every(
+                (s) => s.status === "completed" || s.status === "skipped",
+              )
+                ? 100
+                : Math.max(
+                    12,
+                    Math.round(
+                      (agentSteps.filter((s) => s.status === "completed").length /
+                        Math.max(agentSteps.length, 1)) *
+                        90,
+                    ),
+                  )
+            }
+            progressLabel={agentStatus || "Miss Ayesha is preparing…"}
+            language={language === "ur" ? "ur" : "en"}
+            subject="General"
+            questionPreview={question.slice(0, 80)}
+            error={error}
+          />
           <AgentProcessPanel
             steps={agentSteps}
             statusMessage={agentStatus}
             error={error}
-            open
+            open={false}
           />
         </div>
       ) : null}
