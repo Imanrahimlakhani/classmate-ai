@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 import { VisualIcon } from "@/components/visual/icons";
@@ -24,7 +25,7 @@ export function LabeledDiagramScene({
         );
 
   return (
-    <div className="relative aspect-video w-full max-h-[min(56vh,480px)] overflow-hidden">
+    <SceneFrame className="relative !block p-2 sm:p-3">
       <motion.div
         className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
         initial={{ scale: 0.85, opacity: 0 }}
@@ -62,6 +63,6 @@ export function LabeledDiagramScene({
           </motion.div>
         );
       })}
-    </div>
+    </SceneFrame>
   );
 }

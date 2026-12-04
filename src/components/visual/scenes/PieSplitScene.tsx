@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 
@@ -47,7 +48,7 @@ export function PieSplitScene({
   );
 
   return (
-    <div className="flex aspect-video w-full max-h-[min(56vh,480px)] items-center justify-center gap-6 overflow-hidden px-3">
+    <SceneFrame className="gap-6">
       <svg viewBox="0 0 200 200" className="h-40 w-40 shrink-0 sm:h-48 sm:w-48">
         {slices.slice(0, revealed).map(({ part, start, end, i }) => {
           const color =
@@ -101,6 +102,6 @@ export function PieSplitScene({
           );
         })}
       </ul>
-    </div>
+    </SceneFrame>
   );
 }

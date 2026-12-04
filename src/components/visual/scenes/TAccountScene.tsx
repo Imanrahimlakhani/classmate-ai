@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 
@@ -20,7 +21,7 @@ export function TAccountScene({
       : Math.max(1, Math.ceil(progress * maxRows) || 1);
 
   return (
-    <div className="flex aspect-video w-full max-h-[min(56vh,480px)] items-center justify-center overflow-hidden px-2">
+    <SceneFrame>
       <div className="w-full max-w-md overflow-hidden rounded-2xl border-2 border-slate-300 bg-white shadow-md">
         <div className="border-b-2 border-slate-300 bg-slate-50 px-3 py-2 text-center">
           <p className="truncate text-sm font-bold text-slate-800">
@@ -70,6 +71,6 @@ export function TAccountScene({
           </div>
         </div>
       </div>
-    </div>
+    </SceneFrame>
   );
 }

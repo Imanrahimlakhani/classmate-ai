@@ -12,6 +12,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -53,9 +55,11 @@ export function VisualLesson({
   const [speed, setSpeed] = useState(1);
   const [progress, setProgress] = useState(0);
   const [quizGate, setQuizGate] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const seekRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<HTMLDivElement | null>(null);
 
   const scene = scenes[index];
   const isLast = index >= scenes.length - 1;
@@ -95,6 +99,14 @@ export function VisualLesson({
     },
     [scenes],
   );
+
+  useEffect(() => {
+    const onFs = () => {
+      setFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
 
   useEffect(() => {
     stopRaf();
@@ -199,6 +211,20 @@ export function VisualLesson({
     setPlaying(true);
   }
 
+  async function toggleFullscreen() {
+    const el = playerRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await el.requestFullscreen();
+      }
+    } catch {
+      // Browser blocked fullscreen — ignore.
+    }
+  }
+
   function seekOverall(clientX: number) {
     const el = seekRef.current;
     if (!el || !totalDuration) return;
@@ -238,34 +264,58 @@ export function VisualLesson({
 
   return (
     <div
+      ref={playerRef}
       className={cn(
-        "flex flex-col rounded-3xl border border-slate-200 shadow-[var(--shadow-soft)] overflow-hidden bg-slate-950",
+        "flex flex-col rounded-3xl border border-slate-200 shadow-[var(--shadow-soft)] bg-slate-950",
+        fullscreen && "h-full min-h-[100dvh] w-full rounded-none border-0",
         className,
       )}
       dir={plan.language === "ur" ? "rtl" : "ltr"}
     >
       <audio ref={audioRef} preload="auto" playsInline />
 
-      <div className="relative aspect-video w-full bg-[radial-gradient(circle_at_20%_15%,#1e293b,transparent_50%),linear-gradient(160deg,#0f172a,#1e293b)]">
-        <div className="absolute inset-0 p-3 sm:p-5 flex flex-col">
-          <div className="flex items-start justify-between gap-2 mb-1">
-            <p className="text-[11px] uppercase tracking-wide text-slate-400 truncate">
+      {/* Tall 16:9 stage with safe margins — content must never spill the frame */}
+      <div
+        className={cn(
+          "relative w-full bg-[radial-gradient(circle_at_20%_15%,#1e293b,transparent_50%),linear-gradient(160deg,#0f172a,#1e293b)]",
+          fullscreen
+            ? "flex-1 min-h-0"
+            : "aspect-video min-h-[min(52vh,420px)] sm:min-h-[min(58vh,520px)]",
+        )}
+      >
+        <div className="absolute inset-0 flex flex-col p-2 sm:p-3 md:p-4">
+          <div className="mb-1 flex shrink-0 items-start justify-between gap-2 px-1">
+            <p className="truncate text-[11px] uppercase tracking-wide text-slate-400">
               {title}
             </p>
-            <span className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-slate-300">
-              {index + 1}/{scenes.length}
-            </span>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-slate-300">
+                {index + 1}/{scenes.length}
+              </span>
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                className="rounded-lg bg-white/10 p-1.5 text-slate-200 hover:bg-white/20"
+                aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+              >
+                {fullscreen ? (
+                  <Minimize2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
           </div>
 
-          <div className="relative flex-1 min-h-0 rounded-2xl bg-gradient-to-b from-slate-50 to-white overflow-hidden">
+          <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl bg-gradient-to-b from-slate-50 to-white sm:rounded-2xl">
             <AnimatePresence mode="wait">
               <motion.div
                 key={index}
-                className="absolute inset-0"
-                initial={{ opacity: 0, scale: 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 1.02 }}
-                transition={{ duration: 0.28 }}
+                className="absolute inset-0 box-border overflow-hidden"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.22 }}
               >
                 <SceneRenderer
                   visual={scene.visual}
@@ -285,19 +335,26 @@ export function VisualLesson({
           </div>
 
           {!isQuiz ? (
-            <div className="mt-2 min-h-[2.5rem] flex items-end justify-center">
-              <p className="max-w-[92%] rounded-lg bg-black/55 px-3 py-1.5 text-center text-xs sm:text-sm text-white leading-snug line-clamp-2">
+            <div className="mt-1.5 flex min-h-[2.25rem] shrink-0 items-end justify-center sm:mt-2 sm:min-h-[2.5rem]">
+              <p className="line-clamp-2 max-w-[94%] rounded-lg bg-black/55 px-3 py-1.5 text-center text-xs leading-snug text-white sm:text-sm">
                 {subtitleLines(scene.narration, progress)}
               </p>
             </div>
-          ) : null}
+          ) : (
+            <div className="mt-1 h-2 shrink-0" aria-hidden />
+          )}
         </div>
       </div>
 
-      <div className="bg-surface px-3 sm:px-4 py-3 space-y-2 border-t border-border">
+      <div
+        className={cn(
+          "space-y-2 border-t border-border bg-surface px-3 py-3 sm:px-4",
+          fullscreen && "shrink-0",
+        )}
+      >
         <div
           ref={seekRef}
-          className="relative h-2 rounded-full bg-slate-100 cursor-pointer"
+          className="relative h-2 cursor-pointer rounded-full bg-slate-100"
           onClick={(e) => seekOverall(e.clientX)}
           role="slider"
           aria-valuenow={Math.round(overallProgress * 100)}
@@ -313,7 +370,7 @@ export function VisualLesson({
             <button
               key={i}
               type="button"
-              className="absolute top-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full border border-white bg-slate-400 hover:bg-sky-600"
+              className="absolute top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border border-white bg-slate-400 hover:bg-sky-600"
               style={{
                 left: `${totalDuration ? (start / totalDuration) * 100 : 0}%`,
               }}
@@ -373,7 +430,7 @@ export function VisualLesson({
           </div>
           <div className="flex items-center gap-1">
             {isLast && plan.answerChecked ? (
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 text-[10px] font-medium">
+              <span className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 sm:inline-flex">
                 <CheckCircle2 className="h-3 w-3" aria-hidden />
                 Checked
               </span>
@@ -397,6 +454,18 @@ export function VisualLesson({
               aria-label="Playback speed"
             >
               {speed}×
+            </button>
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              className="rounded-lg border border-border px-2 py-1 text-slate-600 hover:bg-background"
+              aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+            >
+              {fullscreen ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
             </button>
           </div>
         </div>

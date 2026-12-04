@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 import { cn } from "@/lib/utils";
@@ -24,7 +25,7 @@ export function CalcTableScene({
         );
 
   return (
-    <div className="flex aspect-video w-full max-h-[min(56vh,480px)] flex-col items-center justify-center overflow-hidden px-2">
+    <SceneFrame className="flex-col">
       <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-sm">
         {heading ? (
           <div className="border-b border-slate-100 bg-slate-50 px-3 py-2">
@@ -67,6 +68,6 @@ export function CalcTableScene({
           ))}
         </ul>
       </div>
-    </div>
+    </SceneFrame>
   );
 }

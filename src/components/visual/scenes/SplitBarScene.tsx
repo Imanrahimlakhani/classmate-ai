@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 
@@ -21,7 +22,7 @@ export function SplitBarScene({
   );
 
   return (
-    <div className="flex aspect-video w-full max-h-[min(56vh,480px)] flex-col items-center justify-center gap-4 overflow-hidden px-4">
+    <SceneFrame className="flex-col gap-4">
       <p className="text-sm font-semibold text-slate-600">
         Ratio{" "}
         <span className="font-[family-name:var(--font-mono)] text-[#0284c7]">
@@ -64,6 +65,6 @@ export function SplitBarScene({
           );
         })}
       </motion.div>
-    </div>
+    </SceneFrame>
   );
 }

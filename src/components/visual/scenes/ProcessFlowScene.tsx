@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 import { VisualIcon } from "@/components/visual/icons";
@@ -22,7 +23,7 @@ export function ProcessFlowScene({
   const edgeProgress = Math.min(1, Math.max(0, (progress - 0.2) / 0.8));
 
   return (
-    <div className="relative aspect-video w-full max-h-[min(56vh,480px)] overflow-hidden">
+    <SceneFrame className="relative !block p-2 sm:p-3">
       <svg className="absolute inset-0 h-full w-full" aria-hidden>
         {visual.edges.map((edge, i) => {
           const from = visual.nodes.find((n) => n.id === edge.from);
@@ -98,6 +99,6 @@ export function ProcessFlowScene({
           {visual.caption}
         </p>
       ) : null}
-    </div>
+    </SceneFrame>
   );
 }

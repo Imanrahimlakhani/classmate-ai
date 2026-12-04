@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 
@@ -19,7 +20,7 @@ export function KeyIdeaScene({
   const visible = progress > 0.05;
 
   return (
-    <div className="flex aspect-video w-full max-h-[min(56vh,480px)] items-center justify-center overflow-hidden px-4">
+    <SceneFrame>
       <motion.div
         initial={{ scale: 0.88, opacity: 0 }}
         animate={visible ? { scale: 1, opacity: 1 } : { scale: 0.9, opacity: 0 }}
@@ -38,6 +39,6 @@ export function KeyIdeaScene({
           {visual.text}
         </p>
       </motion.div>
-    </div>
+    </SceneFrame>
   );
 }

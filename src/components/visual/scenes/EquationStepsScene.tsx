@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { AnimatePresence, motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 import { KatexLine } from "@/components/visual/KatexLine";
@@ -34,7 +35,7 @@ export function EquationStepsScene({
   const op = active?.op;
 
   return (
-    <div className="relative flex aspect-video w-full max-h-[min(56vh,480px)] flex-col items-center justify-center gap-2 overflow-hidden px-2 py-3">
+    <SceneFrame className="relative flex-col gap-2">
       <AnimatePresence mode="popLayout">
         {visible.map((step, i) => {
           const globalIndex = windowStart + i;
@@ -107,6 +108,6 @@ export function EquationStepsScene({
           );
         })}
       </AnimatePresence>
-    </div>
+    </SceneFrame>
   );
 }

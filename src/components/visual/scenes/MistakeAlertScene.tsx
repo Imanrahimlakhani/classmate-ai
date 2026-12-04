@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 import { XCircle, CheckCircle2 } from "lucide-react";
@@ -16,7 +17,7 @@ export function MistakeAlertScene({
   const showRight = progress >= 0.45;
 
   return (
-    <div className="flex aspect-video w-full max-h-[min(56vh,480px)] flex-col items-center justify-center gap-3 overflow-hidden px-4 sm:flex-row sm:gap-4">
+    <SceneFrame className="flex-col gap-3 sm:flex-row sm:gap-4">
       <motion.div
         initial={{ opacity: 0, x: -12 }}
         animate={{ opacity: 1, x: 0 }}
@@ -49,6 +50,6 @@ export function MistakeAlertScene({
           {visual.right}
         </p>
       </motion.div>
-    </div>
+    </SceneFrame>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { useMemo } from "react";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
@@ -44,7 +45,7 @@ export function GraphScene({
   const pointShow = Math.ceil(drawProgress * points.length) || 1;
 
   return (
-    <div className="flex aspect-video w-full max-h-[min(56vh,480px)] items-center justify-center overflow-hidden px-2">
+    <SceneFrame>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full max-w-lg">
         <line
           x1={PAD}
@@ -104,6 +105,6 @@ export function GraphScene({
           />
         ))}
       </svg>
-    </div>
+    </SceneFrame>
   );
 }

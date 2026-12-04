@@ -259,7 +259,7 @@ export function LessonView({
             </Button>
           ) : null}
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-3 sm:px-4 pb-3 sm:pb-4">
           {generationId ? (
             <VisualLessonHost
               generationId={generationId}

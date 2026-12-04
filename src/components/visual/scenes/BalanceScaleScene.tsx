@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 import { KatexLine } from "@/components/visual/KatexLine";
@@ -31,7 +32,7 @@ export function BalanceScaleScene({
   const rightShow = Math.ceil(progress * visual.right.length) || 1;
 
   return (
-    <div className="relative flex aspect-video w-full max-h-[min(56vh,480px)] items-center justify-center overflow-hidden">
+    <SceneFrame className="relative">
       <motion.svg
         viewBox="0 0 400 220"
         className="h-full w-full max-w-xl"
@@ -104,6 +105,6 @@ export function BalanceScaleScene({
           </span>
         </motion.div>
       </div>
-    </div>
+    </SceneFrame>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { SceneFrame } from "@/components/visual/scenes/SceneFrame";
 import { motion } from "framer-motion";
 import type { SceneVisual } from "@/lib/schemas/visualLesson";
 
@@ -23,7 +24,7 @@ export function JournalEntryScene({
         );
 
   return (
-    <div className="flex aspect-video w-full max-h-[min(56vh,480px)] flex-col justify-center overflow-hidden px-1 sm:px-3">
+    <SceneFrame className="flex-col">
       {heading ? (
         <p className="mb-2 text-center text-sm font-semibold text-slate-700 truncate">
           {heading}
@@ -69,6 +70,6 @@ export function JournalEntryScene({
           </tbody>
         </table>
       </div>
-    </div>
+    </SceneFrame>
   );
 }
