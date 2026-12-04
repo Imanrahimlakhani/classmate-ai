@@ -226,7 +226,7 @@ export function TeacherPrepStage({
                 <AnimatePresence mode="wait">
                   <motion.p
                     key={boardText}
-                    initial={reduce ? false : { opacity: 0, y: 6 }}
+                    initial={reduce === false ? { opacity: 0, y: 6 } : false}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0 }}
                     className={cn(
@@ -249,7 +249,7 @@ export function TeacherPrepStage({
                   {scenes.slice(0, 6).map((s, i) => (
                     <motion.span
                       key={`${s.title}-${i}`}
-                      initial={reduce ? false : { scale: 0, opacity: 0 }}
+                      initial={reduce === false ? { scale: 0, opacity: 0 } : false}
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{ delay: i * 0.08 }}
                       className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px]"
@@ -286,7 +286,7 @@ export function TeacherPrepStage({
             <AnimatePresence mode="wait">
               <motion.p
                 key={`${phase}-${lineIdx}`}
-                initial={reduce ? false : { opacity: 0, y: 4 }}
+                initial={reduce === false ? { opacity: 0, y: 4 } : false}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
                 className={cn(
@@ -356,7 +356,7 @@ export function TeacherPrepStage({
                 return (
                   <motion.div
                     key={`${s.title}-${i}`}
-                    initial={reduce ? false : { rotateY: -70, opacity: 0 }}
+                    initial={reduce === false ? { rotateY: -70, opacity: 0 } : false}
                     animate={{ rotateY: 0, opacity: 1 }}
                     transition={{ delay: Math.min(i * 0.06, 0.5) }}
                     className={cn(
@@ -458,7 +458,7 @@ export function TeacherPrepStage({
               <AnimatePresence mode="wait">
                 <motion.p
                   key={factIdx}
-                  initial={reduce ? false : { x: 16, opacity: 0 }}
+                  initial={reduce === false ? { x: 16, opacity: 0 } : false}
                   animate={{ x: 0, opacity: 1 }}
                   exit={{ x: -16, opacity: 0 }}
                   className="text-sm text-foreground"

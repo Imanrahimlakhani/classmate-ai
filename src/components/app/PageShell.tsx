@@ -17,7 +17,7 @@ export function PageShell({
   const reduce = useReducedMotion();
   return (
     <motion.div
-      initial={reduce ? false : { opacity: 0, y: 8 }}
+      initial={reduce === false ? { opacity: 0, y: 8 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
       className={cn(
@@ -68,7 +68,7 @@ export function StaggerItem({
     <motion.li
       className={className}
       variants={{
-        hidden: reduce ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 },
+        hidden: reduce === false ? { opacity: 0, y: 8 } : { opacity: 1, y: 0 },
         show: { opacity: 1, y: 0 },
       }}
       transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}

@@ -36,7 +36,8 @@ export default function LandingPage() {
       <section className="brand-atmosphere relative overflow-hidden border-b border-border">
         <div className="relative z-10 mx-auto grid max-w-[1200px] gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:items-center lg:py-24">
           <motion.div
-            initial={reduce ? false : "hidden"}
+            // Only hide→show when we know reduced-motion is false; never leave opacity:0.
+            initial={reduce === false ? "hidden" : false}
             animate="show"
             variants={fade}
             transition={{ duration: 0.4 }}
@@ -67,7 +68,7 @@ export default function LandingPage() {
           </motion.div>
 
           <motion.div
-            initial={reduce ? false : { opacity: 0, y: 24 }}
+            initial={reduce === false ? { opacity: 0, y: 24 } : false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.1 }}
             className="relative"
