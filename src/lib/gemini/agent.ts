@@ -1,5 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI, getGeminiModelName } from "@/lib/gemini/client";
+import { generateWithFallback, getGeminiModelName } from "@/lib/gemini/client";
 import { executeTool, toolDeclarations } from "@/lib/gemini/tools";
 import {
   normalizeLessonContent,
@@ -23,11 +23,14 @@ When a student asks for help, explain so they think: "Ohhh, now I understand!"
 Use correct English grammar and articles (say "an amazing", never "a amazing").
 
 LANGUAGE
-- If student language is "en": write student-facing text in clear English.
+- If student language is "en": write student-facing text in clear English ONLY.
+  Do NOT use Urdu greetings or interjections (no Assalam-o-Alaikum, Shabash, Bohat acha, mashallah).
+- If student language is "mix": English with light Urdu encouragements is OK.
 - If student language is "ur": write ALL student-facing fields in Urdu script (Arabic/Nastaliq), NOT Roman Urdu.
   Good: "آئیے اس سوال کو قدم بہ قدم حل کرتے ہیں۔"
   Bad: "Aaiye is sawal ko solve karte hain."
 - headings, sections[].body, finalAnswer, checkQuestion.prompt, visualAids captions must follow this.
+- Never invent jargon like "Aspectual Licensing" for basic grammar topics.
 
 TEACHING STYLE
 - Use simple, natural language matching the question's level.
@@ -303,7 +306,6 @@ export async function runTeachingAgent(input: {
   mode?: "answer" | "guide" | "explain";
   onProgress?: AgentProgressHandler;
 }): Promise<LessonContent> {
-  const ai = getGenAI();
   const model = getGeminiModelName();
   const report = input.onProgress;
 
@@ -398,7 +400,7 @@ Then return ONLY the structured lesson JSON.`,
       });
     }
 
-    const response = await ai.models.generateContent({
+    const response = await generateWithFallback({
       model,
       contents,
       config: {
@@ -592,7 +594,7 @@ Then return ONLY the structured lesson JSON.`,
       return normalizeLessonContent(withDefaults);
     } catch (error) {
       if (!allowRetry) throw error;
-      const retry = await ai.models.generateContent({
+      const retry = await generateWithFallback({
         model,
         contents: [
           {
@@ -623,7 +625,7 @@ ${raw}`,
   };
 
   try {
-    const structured = await ai.models.generateContent({
+    const structured = await generateWithFallback({
       model,
       contents: [
         ...contents,

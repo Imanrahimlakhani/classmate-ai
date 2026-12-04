@@ -1,5 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI, getGeminiModelName } from "@/lib/gemini/client";
+import { generateWithFallback, getGeminiModelName } from "@/lib/gemini/client";
 import {
   MasteryCheckResultSchema,
   type CheckQuestion,
@@ -82,7 +82,6 @@ export async function runMasteryCheck(input: {
   priorMisses?: number;
   learnerContext?: string;
 }): Promise<MasteryCheckResult> {
-  const ai = getGenAI();
   const model = getGeminiModelName();
 
   const prompt = `${input.learnerContext || ""}
@@ -115,7 +114,7 @@ Prior misses on this lesson check loop: ${input.priorMisses ?? 0}
 
 Return ONLY the mastery JSON.`;
 
-  const response = await ai.models.generateContent({
+  const response = await generateWithFallback({
     model,
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     config: {

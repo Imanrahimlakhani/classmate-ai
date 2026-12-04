@@ -99,8 +99,12 @@ export function GuideStepper({
         setAltExplain(null);
         setCelebration(
           res.completed
-            ? "Bohat acha! You finished every step."
-            : "Shabash! Next step unlocked.",
+            ? language === "ur"
+              ? "Bohat acha! You finished every step."
+              : "Nice work — you finished every step!"
+            : language === "ur"
+              ? "Shabash! Next step unlocked."
+              : "Great — next step unlocked!",
         );
       }
       if (res.content) {
@@ -141,16 +145,19 @@ export function GuideStepper({
 
       {!guideState.completed && step ? (
         <div className="rounded-2xl border border-border bg-surface px-4 py-4 space-y-3">
-          <h3 className="text-base font-semibold">{step.goal}</h3>
+          <div className="text-base font-semibold prose-lesson">
+            <TeacherMarkdown content={step.goal} />
+          </div>
           {altExplain ? (
             <div className="rounded-xl bg-sky-50 px-3 py-2 text-sm text-sky-950">
               <TeacherMarkdown content={altExplain} />
             </div>
           ) : null}
           {hint ? (
-            <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800">
-              Hint: {hint}
-            </p>
+            <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-800 prose-lesson">
+              <p className="font-medium mb-1">Hint</p>
+              <TeacherMarkdown content={hint} />
+            </div>
           ) : null}
           {diagnosis ? <MisconceptionCard diagnosis={diagnosis} /> : null}
           {revealed ? (
@@ -178,7 +185,13 @@ export function GuideStepper({
             />
           </div>
 
-          {error ? <p className="text-sm text-red-600">{error}</p> : null}
+          {error ? (
+            <p className="text-sm text-red-600 rounded-xl bg-red-50 border border-red-100 px-3 py-2">
+              {error.trim().startsWith("{") || error.includes('"error"')
+                ? "Couldn't check that step. Tap Retry in a moment."
+                : error}
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap gap-2">
             <Button

@@ -1,6 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI } from "@/lib/gemini/client";
-import { getFastModel } from "@/lib/agents/models";
+import { friendlyAiError, generateWithFallback, getFastModel } from "@/lib/agents/models";
 import { ASSESS_INPUT_PROMPT } from "@/lib/agents/prompts";
 import { AssessInputSchema, type AssessInputResult } from "@/lib/agents/schemas";
 import { extractModelText, parseJsonObject } from "@/lib/agents/json";
@@ -10,41 +9,45 @@ export async function assessInput(input: {
   mimeType: string;
   caption?: string;
 }): Promise<AssessInputResult> {
-  const ai = getGenAI();
-  const response = await ai.models.generateContent({
-    model: getFastModel(),
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            inlineData: {
-              data: input.imageBase64,
-              mimeType: input.mimeType,
+  let response;
+  try {
+    response = await generateWithFallback({
+      model: getFastModel(),
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              inlineData: {
+                data: input.imageBase64,
+                mimeType: input.mimeType,
+              },
             },
-          },
-          {
-            text: `Assess this homework image. Caption: ${input.caption || "(none)"}\nReturn JSON.`,
-          },
-        ],
-      },
-    ],
-    config: {
-      systemInstruction: ASSESS_INPUT_PROMPT,
-      temperature: 0.1,
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          readable: { type: Type.BOOLEAN },
-          issues: { type: Type.ARRAY, items: { type: Type.STRING } },
-          extractedText: { type: Type.STRING },
-          confidence: { type: Type.NUMBER },
+            {
+              text: `Assess this homework image. Caption: ${input.caption || "(none)"}\nReturn JSON.`,
+            },
+          ],
         },
-        required: ["readable", "issues", "extractedText", "confidence"],
+      ],
+      config: {
+        systemInstruction: ASSESS_INPUT_PROMPT,
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            readable: { type: Type.BOOLEAN },
+            issues: { type: Type.ARRAY, items: { type: Type.STRING } },
+            extractedText: { type: Type.STRING },
+            confidence: { type: Type.NUMBER },
+          },
+          required: ["readable", "issues", "extractedText", "confidence"],
+        },
       },
-    },
-  });
+    });
+  } catch (err) {
+    throw new Error(friendlyAiError(err));
+  }
 
   try {
     const raw = parseJsonObject(extractModelText(response)) as {

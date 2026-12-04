@@ -106,16 +106,17 @@ function buildPersonalizedSummary(draft: LearnerProfile): string {
     draft.likedSubjects[0] ||
     "your subjects";
 
-  let levelBit = draft.grade;
+  let place = "";
   if (draft.stage === "university") {
-    levelBit = [draft.program, draft.semester, draft.university]
-      .filter(Boolean)
-      .join(", ");
+    const bits = [draft.program, draft.semester, draft.university].filter(Boolean);
+    place = bits.length ? ` for ${bits.join(", ")}` : "";
   } else if (draft.stage === "self_learner" && draft.examGoal) {
-    levelBit = draft.examGoal;
+    place = ` for ${draft.examGoal}`;
+  } else if (draft.grade) {
+    place = ` in ${draft.grade}`;
   }
 
-  return `Hi ${name}! I'll teach you ${focus} at a ${levelBit || "comfort"} level, ${style}, in ${lang}. We'll start gently${struggling[0] ? ` with ${struggling[0]} since that felt tricky` : ""}.`;
+  return `Hi ${name}! I'll teach you ${focus}${place}, ${style}, in ${lang}. We'll start gently${struggling[0] ? ` with ${struggling[0]} since that felt tricky` : ""}.`;
 }
 
 export function OnboardingFlow({
@@ -222,7 +223,10 @@ export function OnboardingFlow({
   const progressIndex = Math.min(stepIndex, 4);
 
   const path = (draft.studyPath || null) as StudyPathId | null;
-  const subjectOptions = useMemo(() => subjectsForPath(path), [path]);
+  const subjectOptions = useMemo(
+    () => subjectsForPath(path, draft.program),
+    [path, draft.program],
+  );
 
   const voiceField =
     step === "identity" ? "nickname" : placementMode ? "answer" : null;
@@ -803,6 +807,7 @@ export function OnboardingFlow({
           path={path}
           onSelectPath={selectPath}
           onPatch={patch}
+          onClearError={() => setError(null)}
         />
       ) : null}
 
@@ -997,12 +1002,14 @@ function StudiesScreen({
   path,
   onSelectPath,
   onPatch,
+  onClearError,
 }: {
   draft: LearnerProfile;
   uiLang: "en" | "ur";
   path: StudyPathId | null;
   onSelectPath: (id: StudyPathId) => void;
   onPatch: (p: Partial<LearnerProfile>) => void;
+  onClearError?: () => void;
 }) {
   return (
     <div className="space-y-4">
@@ -1062,14 +1069,20 @@ function StudiesScreen({
             label="University"
             value={draft.university || ""}
             options={UNIVERSITIES}
-            onChange={(university) => onPatch({ university })}
+            onChange={(university) => {
+              onClearError?.();
+              onPatch({ university });
+            }}
             placeholder="Search NUST, LUMS, FAST…"
           />
           <SearchCombobox
             label="Degree program"
             value={draft.program || ""}
             options={DEGREE_PROGRAMS}
-            onChange={(program) => onPatch({ program })}
+            onChange={(program) => {
+              onClearError?.();
+              onPatch({ program });
+            }}
             placeholder="BS CS, MBBS, BBA…"
           />
           <fieldset className="space-y-2">

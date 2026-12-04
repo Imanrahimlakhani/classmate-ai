@@ -45,9 +45,18 @@ function isEmailLike(value: string): boolean {
 
 function fallbackDisplayName(user: User): string {
   const fromAuth = user.displayName?.trim();
-  if (fromAuth && !isEmailLike(fromAuth)) return fromAuth;
+  if (fromAuth && !isEmailLike(fromAuth)) {
+    // Prefer first name for nickname defaults (not the full email local-part).
+    return fromAuth.split(/\s+/)[0] || fromAuth;
+  }
   const local = user.email?.split("@")[0]?.trim();
-  if (local) return local;
+  if (local) {
+    const cleaned = local.replace(/[._\d]+$/g, "").replace(/[._]/g, " ");
+    const first = cleaned.split(/\s+/)[0];
+    if (first && first.length >= 2) {
+      return first.charAt(0).toUpperCase() + first.slice(1);
+    }
+  }
   return "Learner";
 }
 

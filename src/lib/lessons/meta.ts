@@ -6,19 +6,42 @@ export type LessonListStatus =
 
 export type LessonMode = "answer" | "guide" | "explain" | "visual";
 
+/** Prefer a short 3–6 word title — never paste the full question as H1. */
 export function deriveLessonTitle(doc: {
   title?: string | null;
   topic?: string | null;
+  subject?: string | null;
   extractedQuestion?: string | null;
   originalQuestion?: string | null;
 }): string {
-  const raw =
-    doc.title?.trim() ||
-    doc.topic?.trim() ||
-    doc.extractedQuestion?.trim() ||
-    doc.originalQuestion?.trim() ||
-    "Untitled lesson";
-  return raw.length > 80 ? `${raw.slice(0, 77)}…` : raw;
+  const titled = doc.title?.trim();
+  if (titled && titled.length <= 48 && !/\?$/.test(titled)) {
+    return titled;
+  }
+
+  const topic = doc.topic?.trim();
+  if (topic && topic.length <= 48) {
+    return topic;
+  }
+
+  const subject = doc.subject?.trim();
+  if (topic && subject) {
+    const combo = `${subject}: ${topic}`;
+    if (combo.length <= 56) return combo;
+  }
+
+  const q = (doc.extractedQuestion || doc.originalQuestion || "").trim();
+  if (!q) return "Untitled lesson";
+
+  // Turn a long question into a short label
+  const cleaned = q
+    .replace(/\s+/g, " ")
+    .replace(/^(solve|find|calculate|explain|what is|what are)\s+/i, "")
+    .trim();
+  const words = cleaned.split(/\s+/).slice(0, 6);
+  let short = words.join(" ");
+  if (short.length > 42) short = `${short.slice(0, 39)}…`;
+  return short || "Lesson";
 }
 
 export function deriveLessonSummary(doc: {

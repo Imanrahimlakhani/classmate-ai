@@ -1,6 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI } from "@/lib/gemini/client";
-import { getFastModel } from "@/lib/agents/models";
+import { friendlyAiError, generateWithFallback, getFastModel } from "@/lib/agents/models";
 import { TEACHBACK_PROMPT } from "@/lib/agents/prompts";
 import {
   TeachBackResultSchema,
@@ -14,15 +13,15 @@ export async function gradeTeachBack(input: {
   studentExplanation: string;
   learnerContext?: string;
 }): Promise<TeachBackResult> {
-  const ai = getGenAI();
-  const response = await ai.models.generateContent({
-    model: getFastModel(),
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            text: `${input.learnerContext || ""}
+  try {
+    const response = await generateWithFallback({
+      model: getFastModel(),
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `${input.learnerContext || ""}
 
 Topic: ${input.topic}
 Key ideas the student should cover:
@@ -32,31 +31,34 @@ Student teach-back:
 ${input.studentExplanation.trim()}
 
 Return JSON only.`,
-          },
-        ],
-      },
-    ],
-    config: {
-      systemInstruction: TEACHBACK_PROMPT,
-      temperature: 0.2,
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          level: {
-            type: Type.STRING,
-            format: "enum",
-            enum: ["got_it", "partly", "not_yet"],
-          },
-          coveredIdeas: { type: Type.ARRAY, items: { type: Type.STRING } },
-          missingIdeas: { type: Type.ARRAY, items: { type: Type.STRING } },
-          feedback: { type: Type.STRING },
-          followUpQuestion: { type: Type.STRING },
+            },
+          ],
         },
-        required: ["level", "coveredIdeas", "missingIdeas", "feedback"],
+      ],
+      config: {
+        systemInstruction: TEACHBACK_PROMPT,
+        temperature: 0.2,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            level: {
+              type: Type.STRING,
+              format: "enum",
+              enum: ["got_it", "partly", "not_yet"],
+            },
+            coveredIdeas: { type: Type.ARRAY, items: { type: Type.STRING } },
+            missingIdeas: { type: Type.ARRAY, items: { type: Type.STRING } },
+            feedback: { type: Type.STRING },
+            followUpQuestion: { type: Type.STRING },
+          },
+          required: ["level", "coveredIdeas", "missingIdeas", "feedback"],
+        },
       },
-    },
-  });
+    });
 
-  return TeachBackResultSchema.parse(parseJsonObject(extractModelText(response)));
+    return TeachBackResultSchema.parse(parseJsonObject(extractModelText(response)));
+  } catch (err) {
+    throw new Error(friendlyAiError(err));
+  }
 }

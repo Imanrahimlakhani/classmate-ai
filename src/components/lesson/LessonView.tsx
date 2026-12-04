@@ -33,6 +33,7 @@ import { GuideStepper } from "@/components/lesson/GuideStepper";
 import { TeachBackCard } from "@/components/lesson/TeachBackCard";
 import { MicDictateButton } from "@/components/question/MicDictateButton";
 import { useSpeechDictation } from "@/hooks/useSpeechDictation";
+import { deriveLessonTitle } from "@/lib/lessons/meta";
 
 
 export interface LessonViewProps {
@@ -260,9 +261,12 @@ export function LessonView({
         </CardHeader>
         <CardContent>
           {generationId ? (
-            <VisualLessonHost generationId={generationId} />
+            <VisualLessonHost
+              generationId={generationId}
+              lessonId={lessonId}
+            />
           ) : videoLoading || autoStartVisual ? (
-            <VisualLessonHost generationId="" />
+            <VisualLessonHost generationId="" lessonId={lessonId} />
           ) : (
             <p className="text-sm text-foreground-muted">
               Get an animated, narrated visual walkthrough — equations step by
@@ -288,8 +292,20 @@ export function LessonView({
             {isGuide ? " · Guide" : " · Explain"}
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold mt-1 text-balance">
-            {content.extractedQuestion || content.originalQuestion}
+            {deriveLessonTitle({
+              title: content.topic,
+              topic: content.topic,
+              subject: content.subject,
+              extractedQuestion: content.extractedQuestion,
+              originalQuestion: content.originalQuestion,
+            })}
           </h1>
+          {content.extractedQuestion &&
+          content.extractedQuestion.length > 60 ? (
+            <p className="mt-2 text-sm text-foreground-muted line-clamp-3">
+              {content.extractedQuestion}
+            </p>
+          ) : null}
         </div>
         <div className="lg:hidden">
           <VerificationPanel

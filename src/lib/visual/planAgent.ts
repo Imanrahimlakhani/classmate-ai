@@ -1,5 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI, getGeminiModelName } from "@/lib/gemini/client";
+import { generateWithFallback, getGeminiModelName } from "@/lib/gemini/client";
 import {
   normalizeVisualPlan,
   parseVisualScene,
@@ -198,9 +198,8 @@ async function draftVisualPlanOnce(
   learnerContext: string | undefined,
   extraInstruction: string,
 ): Promise<VisualLessonPlan> {
-  const ai = getGenAI();
   const model = getGeminiModelName();
-  const response = await ai.models.generateContent({
+  const response = await generateWithFallback({
     model,
     contents: [
       {
@@ -260,9 +259,8 @@ export async function repairEquationScene(
   failureReason: string,
   lesson: LessonContent,
 ): Promise<VisualScene | null> {
-  const ai = getGenAI();
   const model = getGeminiModelName();
-  const response = await ai.models.generateContent({
+  const response = await generateWithFallback({
     model,
     contents: [
       {

@@ -212,6 +212,44 @@ export const UNIVERSITY_SUBJECTS = [
   "Thermodynamics",
 ] as const;
 
+/** Degree-aware subject chips — BS Accounting must not show CS/engineering defaults. */
+export const ACCOUNTING_SUBJECTS = [
+  "Financial Accounting",
+  "Cost Accounting",
+  "Business Math",
+  "Economics",
+  "Auditing",
+  "Taxation",
+  "Business Law",
+  "Management Accounting",
+] as const;
+
+export const CS_SUBJECTS = [
+  "Programming",
+  "Data Structures",
+  "Discrete Math",
+  "Database Systems",
+  "Operating Systems",
+  "Calculus",
+  "Linear Algebra",
+  "Statistics",
+] as const;
+
+export function subjectsForProgram(program?: string | null): string[] | null {
+  const p = (program || "").toLowerCase();
+  if (!p) return null;
+  if (/account|finance|bba|commerce|audit|cma|acca|\bca\b/.test(p)) {
+    return [...ACCOUNTING_SUBJECTS];
+  }
+  if (/computer|software|cs\b|it\b|data science|ai\b/.test(p)) {
+    return [...CS_SUBJECTS];
+  }
+  if (/medic|mbbs|nursing|pharma/.test(p)) {
+    return ["Anatomy", "Physiology", "Biochemistry", "Pathology", "Pharmacology"];
+  }
+  return null;
+}
+
 export const SELF_SUBJECTS = [
   "Biology",
   "Chemistry",
@@ -224,7 +262,14 @@ export const SELF_SUBJECTS = [
   "Economics",
 ] as const;
 
-export function subjectsForPath(path: StudyPathId | null | undefined): string[] {
+export function subjectsForPath(
+  path: StudyPathId | null | undefined,
+  program?: string | null,
+): string[] {
+  if (path === "university") {
+    const byProgram = subjectsForProgram(program);
+    if (byProgram) return byProgram;
+  }
   switch (path) {
     case "school":
       return [...SCHOOL_SUBJECTS];

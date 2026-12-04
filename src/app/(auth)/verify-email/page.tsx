@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import confetti from "canvas-confetti";
-import { sendEmailVerification } from "firebase/auth";
 import { toast } from "sonner";
 import { AuthGate } from "@/components/auth/AuthGate";
 import { AuthSplitLayout } from "@/components/auth/AuthSplitLayout";
@@ -32,61 +31,61 @@ function VerifyEmailInner() {
   const [sending, setSending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [devCode, setDevCode] = useState<string | undefined>();
-  const [linkFallback, setLinkFallback] = useState(false);
   const sentOnce = useRef(false);
   const verifyingRef = useRef(false);
 
-  const sendCode = useCallback(async () => {
-    setSending(true);
-    setError(null);
-    try {
-      const res = await sendEmailOtp();
-      if (res.alreadyVerified) {
-        await refreshProfile();
-        const u = getClientAuth().currentUser;
-        if (u) {
-          await u.reload();
-          router.replace(resolveAuthDestination(u, profile));
-        }
-        return;
-      }
-      if (res.maskedEmail) setMasked(res.maskedEmail);
-      if (res.devCode) setDevCode(res.devCode);
-      if (res.mode === "firebase_link_fallback") {
-        setLinkFallback(true);
-        try {
-          const current = getClientAuth().currentUser;
-          if (current && !current.emailVerified) {
-            await sendEmailVerification(current);
+  const sendCode = useCallback(
+    async (forceResend = false) => {
+      setSending(true);
+      setError(null);
+      try {
+        const res = await sendEmailOtp(
+          forceResend ? { forceResend: true } : undefined,
+        );
+        if (res.alreadyVerified) {
+          await refreshProfile();
+          const u = getClientAuth().currentUser;
+          if (u) {
+            await u.reload();
+            const { syncUserProfile } = await import("@/lib/auth/post-auth");
+            const next = await syncUserProfile(u);
+            router.replace(resolveAuthDestination(u, next));
           }
-        } catch {
-          /* OTP still usable via outbox/dev */
+          return;
         }
-      } else {
-        setLinkFallback(false);
-      }
-      setCooldown(
-        Math.ceil((res.resendAfterMs ?? config.auth.resendCooldownMs) / 1000),
-      );
-      toast.success("Verification code sent");
-    } catch (err) {
-      const message =
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
+        if (res.maskedEmail) setMasked(res.maskedEmail);
+        if (res.devCode) setDevCode(res.devCode);
+        setCooldown(
+          Math.ceil((res.resendAfterMs ?? config.auth.resendCooldownMs) / 1000),
+        );
+        if (res.alreadySent && !forceResend) {
+          toast.message("Code already sent — check your inbox");
+        } else {
+          toast.success("Verification code sent");
+        }
+      } catch (err) {
+        const message =
+          err instanceof ApiError
             ? err.message
-            : "Could not send code.";
-      setError(message);
-      toast.error(message);
-    } finally {
-      setSending(false);
-    }
-  }, [profile, refreshProfile, router]);
+            : err instanceof Error
+              ? err.message
+              : "Could not send code.";
+        setError(message);
+        if (err instanceof ApiError && err.status === 429) {
+          const match = message.match(/(\d+)\s*s/);
+          if (match) setCooldown(Number(match[1]));
+          else setCooldown(Math.ceil(config.auth.resendCooldownMs / 1000));
+        }
+        toast.error(message);
+      } finally {
+        setSending(false);
+      }
+    },
+    [refreshProfile, router],
+  );
 
   useEffect(() => {
     if (!user) return;
-    // Wait for profile so returning logins with Firestore emailVerified
-    // don't auto-send another OTP.
     if (
       user.emailVerified ||
       user.providerData.some((p) => p.providerId === "google.com") ||
@@ -100,7 +99,8 @@ function VerifyEmailInner() {
     if (!profile) return;
     if (sentOnce.current) return;
     sentOnce.current = true;
-    void sendCode();
+    // First mount: request code only if none active (server skips re-mint).
+    void sendCode(false);
   }, [user, profile, sendCode, router]);
 
   useEffect(() => {
@@ -110,22 +110,6 @@ function VerifyEmailInner() {
     }, 1000);
     return () => window.clearInterval(t);
   }, [cooldown]);
-
-  // Poll Auth when using Firebase link fallback.
-  useEffect(() => {
-    if (!linkFallback || !user) return;
-    const t = window.setInterval(async () => {
-      const current = getClientAuth().currentUser;
-      if (!current) return;
-      await current.reload();
-      if (current.emailVerified) {
-        await refreshProfile();
-        confetti({ particleCount: 110, spread: 68, origin: { y: 0.7 } });
-        router.replace(resolveAuthDestination(current, { ...profile!, emailVerified: true }));
-      }
-    }, 4000);
-    return () => window.clearInterval(t);
-  }, [linkFallback, user, refreshProfile, router, profile]);
 
   async function handleVerify() {
     if (verifyingRef.current || code.length !== 6) return;
@@ -169,10 +153,15 @@ function VerifyEmailInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- auto-submit once complete
   }, [code]);
 
-  async function handleChangeEmail() {
+  async function handleSignOut() {
     await signOut();
-    router.push("/signup");
+    router.push("/login");
   }
+
+  const showDev =
+    process.env.NODE_ENV === "development" &&
+    process.env.NEXT_PUBLIC_DEV_SHOW_OTP === "true" &&
+    Boolean(devCode);
 
   return (
     <AuthSplitLayout
@@ -181,15 +170,9 @@ function VerifyEmailInner() {
     >
       <div className="space-y-6">
         <OtpInput value={code} onChange={setCode} disabled={verifying} />
-        {devCode && process.env.NODE_ENV !== "production" ? (
+        {showDev ? (
           <p className="text-center text-xs text-foreground-muted">
             Dev code: <span className="font-mono font-semibold">{devCode}</span>
-          </p>
-        ) : null}
-        {linkFallback ? (
-          <p className="text-sm text-foreground-muted text-center">
-            Also sent a verification link — open it from your email if the code
-            doesn&apos;t arrive.
           </p>
         ) : null}
         {error ? (
@@ -213,16 +196,16 @@ function VerifyEmailInner() {
             size="sm"
             loading={sending}
             disabled={cooldown > 0}
-            onClick={() => void sendCode()}
+            onClick={() => void sendCode(true)}
           >
             {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
           </Button>
           <button
             type="button"
             className="text-primary font-medium hover:text-primary-hover"
-            onClick={() => void handleChangeEmail()}
+            onClick={() => void handleSignOut()}
           >
-            Change email
+            Log out / switch account
           </button>
           <Link
             href="/login"

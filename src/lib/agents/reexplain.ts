@@ -1,6 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI } from "@/lib/gemini/client";
-import { getStrongModel } from "@/lib/agents/models";
+import { friendlyAiError, generateWithFallback, getStrongModel } from "@/lib/agents/models";
 import { REEXPLAIN_PROMPT } from "@/lib/agents/prompts";
 import type { LearnerLearning, LearnerProfile } from "@/lib/learner/types";
 import type { ReexplainStyle } from "@/lib/agents/schemas";
@@ -60,15 +59,15 @@ export async function reexplainLesson(input: {
     };
   }
 
-  const ai = getGenAI();
-  const response = await ai.models.generateContent({
-    model: getStrongModel(),
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            text: `${input.learnerContext || ""}
+  try {
+    const response = await generateWithFallback({
+      model: getStrongModel(),
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `${input.learnerContext || ""}
 
 Topic: ${input.topic}
 Style: ${input.style}
@@ -77,34 +76,37 @@ Current explanation summary:
 ${input.lessonSummary.slice(0, 5000)}
 
 Return JSON { opener, content } where content is Markdown for the student.`,
-          },
-        ],
-      },
-    ],
-    config: {
-      systemInstruction: REEXPLAIN_PROMPT,
-      temperature: 0.45,
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          opener: { type: Type.STRING },
-          content: { type: Type.STRING },
+            },
+          ],
         },
-        required: ["opener", "content"],
+      ],
+      config: {
+        systemInstruction: REEXPLAIN_PROMPT,
+        temperature: 0.45,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            opener: { type: Type.STRING },
+            content: { type: Type.STRING },
+          },
+          required: ["opener", "content"],
+        },
       },
-    },
-  });
+    });
 
-  const raw = parseJsonObject(extractModelText(response)) as {
-    opener?: string;
-    content?: string;
-  };
-  return {
-    style: input.style,
-    opener:
-      raw.opener ||
-      "No problem, let's try it a different way.",
-    content: raw.content || input.lessonSummary,
-  };
+    const raw = parseJsonObject(extractModelText(response)) as {
+      opener?: string;
+      content?: string;
+    };
+    return {
+      style: input.style,
+      opener:
+        raw.opener ||
+        "No problem, let's try it a different way.",
+      content: raw.content || input.lessonSummary,
+    };
+  } catch (err) {
+    throw new Error(friendlyAiError(err));
+  }
 }

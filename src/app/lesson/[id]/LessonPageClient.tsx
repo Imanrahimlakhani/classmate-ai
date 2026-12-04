@@ -7,24 +7,55 @@ import { AuthGate } from "@/components/auth/AuthGate";
 import { AppShell } from "@/components/app/AppShell";
 import { LessonView } from "@/components/lesson/LessonView";
 import { AuthLoadingSkeleton } from "@/components/auth/AuthLoadingSkeleton";
-import { getLesson, type LessonDetailResponse } from "@/lib/api/client";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { ApiError, getLesson, type LessonDetailResponse } from "@/lib/api/client";
 
 export function LessonPageClient({ lessonId }: { lessonId: string }) {
   const searchParams = useSearchParams();
   const autoStartVisual = searchParams.get("visual") === "1";
   const seedGenerationId = searchParams.get("gid") || undefined;
+  const { user, loading: authLoading } = useAuth();
 
   const [lesson, setLesson] = useState<LessonDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!user) {
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
     let cancelled = false;
+    setLoading(true);
+    setError(null);
+
     (async () => {
       try {
         const data = await getLesson(lessonId);
         if (!cancelled) setLesson(data);
       } catch (err) {
+        if (cancelled) return;
+        // Auth race: retry once after a short wait instead of flashing "Not signed in".
+        if (err instanceof ApiError && err.status === 401) {
+          await new Promise((r) => setTimeout(r, 400));
+          try {
+            const data = await getLesson(lessonId);
+            if (!cancelled) setLesson(data);
+            return;
+          } catch (retryErr) {
+            if (!cancelled) {
+              setError(
+                retryErr instanceof Error
+                  ? retryErr.message
+                  : "Lesson not found",
+              );
+            }
+            return;
+          }
+        }
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Lesson not found");
         }
@@ -35,7 +66,7 @@ export function LessonPageClient({ lessonId }: { lessonId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [lessonId]);
+  }, [lessonId, user, authLoading]);
 
   return (
     <AuthGate>
@@ -55,7 +86,7 @@ export function LessonPageClient({ lessonId }: { lessonId: string }) {
               Ask another
             </Link>
           </div>
-          {loading ? (
+          {authLoading || loading ? (
             <AuthLoadingSkeleton label="Loading lesson" />
           ) : error || !lesson ? (
             <p className="text-center text-foreground-muted" role="alert">

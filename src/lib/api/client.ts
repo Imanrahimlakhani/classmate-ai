@@ -244,9 +244,12 @@ export async function ensureUser(profile?: {
   return res.profile;
 }
 
-export async function sendEmailOtp(): Promise<{
+export async function sendEmailOtp(opts?: {
+  forceResend?: boolean;
+}): Promise<{
   ok?: boolean;
   alreadyVerified?: boolean;
+  alreadySent?: boolean;
   maskedEmail?: string;
   expiresAt?: string;
   resendAfterMs?: number;
@@ -254,7 +257,10 @@ export async function sendEmailOtp(): Promise<{
   devCode?: string;
   error?: string;
 }> {
-  return apiFetch("/api/auth/otp/send", { method: "POST", body: "{}" });
+  return apiFetch("/api/auth/otp/send", {
+    method: "POST",
+    body: JSON.stringify(opts ?? {}),
+  });
 }
 
 export async function verifyEmailOtp(code: string): Promise<{
@@ -290,7 +296,11 @@ async function createLessonStreamingOnce(
     Accept: "text/event-stream",
   });
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+  let timeout = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+  const bumpTimeout = () => {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+  };
 
   try {
     const res = await fetch("/api/lessons/stream", {
@@ -324,10 +334,13 @@ async function createLessonStreamingOnce(
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      bumpTimeout();
       buffer += decoder.decode(value, { stream: true });
       const chunks = buffer.split("\n\n");
       buffer = chunks.pop() || "";
       for (const chunk of chunks) {
+        // Ignore SSE comments (keep-alive pings)
+        if (chunk.trim().startsWith(":")) continue;
         const line = chunk
           .split("\n")
           .map((l) => l.trim())
@@ -346,6 +359,8 @@ async function createLessonStreamingOnce(
             lessonId = event.lessonId;
           }
           if (event.type === "error") {
+            // If we already got a lesson id, prefer opening it over failing.
+            if (lessonId) break;
             throw new ApiError(event.message, 500);
           }
         } catch (err) {
@@ -359,6 +374,17 @@ async function createLessonStreamingOnce(
     }
 
     if (!lessonId) {
+      // Last-chance recovery: newest lesson for this user may have been saved
+      // even if the stream dropped after the write.
+      try {
+        const recent = await listLessons();
+        const candidate = recent.lessons?.[0];
+        if (candidate?.lessonId) {
+          return { lessonId: candidate.lessonId };
+        }
+      } catch {
+        /* ignore */
+      }
       throw new ApiError(
         "Lesson stream ended without a result. Check your connection and try again.",
         500,
@@ -683,6 +709,8 @@ export async function getVideoGeneration(generationId: string): Promise<{
   errorMessage?: string;
   kind?: string;
   visualPlan?: import("@/lib/schemas/visualLesson").VisualLessonPlan | null;
+  partialReady?: boolean;
+  readySceneCount?: number;
 }> {
   const res = await apiFetch<{
     generation: Record<string, unknown>;
@@ -699,5 +727,18 @@ export async function getVideoGeneration(generationId: string): Promise<{
       | import("@/lib/schemas/visualLesson").VisualLessonPlan
       | null
       | undefined) ?? null,
+    partialReady: Boolean(g.partialReady),
+    readySceneCount:
+      typeof g.readySceneCount === "number" ? g.readySceneCount : undefined,
   };
+}
+
+/** Free retry after a failed/refunded visual generation (no re-charge). */
+export async function retryVideoGeneration(
+  lessonId: string,
+): Promise<{ generationId: string; status?: string }> {
+  return apiFetch("/api/videos/retry", {
+    method: "POST",
+    body: JSON.stringify({ lessonId }),
+  });
 }

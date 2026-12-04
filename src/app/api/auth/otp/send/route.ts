@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { AuthError, verifyBearerToken } from "@/lib/auth/verify-request";
 import {
   generateOtpCode,
+  getActiveOtp,
   maskEmail,
   sendOtpEmail,
   storeOtp,
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
     const limited = rateLimit(`otp-send:${token.uid}`, 5, 60_000);
     if (!limited.ok) {
       return NextResponse.json(
-        { error: "Too many code requests. Wait a minute." },
+        { error: "Too many code requests. Wait a minute.", resendAfterMs: 60_000 },
         { status: 429 },
       );
     }
@@ -38,7 +39,6 @@ export async function POST(request: Request) {
       });
     }
 
-    // Firestore may already mark verified even if the ID token is stale.
     const profile = await getUserProfile(token.uid);
     if (profile?.emailVerified) {
       return NextResponse.json({
@@ -47,12 +47,45 @@ export async function POST(request: Request) {
       });
     }
 
+    const body = (await request.json().catch(() => ({}))) as {
+      forceResend?: boolean;
+    };
+
+    const active = await getActiveOtp(token.uid);
+    const now = Date.now();
+
+    // If a valid code was already sent recently, don't mint/send another
+    // (stops OTP spam on every login / page remount).
+    if (active && !body.forceResend) {
+      const last = active.lastSentAt ? new Date(active.lastSentAt).getTime() : 0;
+      const remaining = Math.max(
+        0,
+        config.auth.resendCooldownMs - (now - last),
+      );
+      return NextResponse.json({
+        ok: true,
+        alreadySent: true,
+        maskedEmail: maskEmail(email),
+        expiresAt: active.expiresAt,
+        resendAfterMs: remaining || config.auth.resendCooldownMs,
+      });
+    }
+
     const code = generateOtpCode();
     let store;
     try {
-      store = await storeOtp({ uid: token.uid, email, code });
+      store = await storeOtp({
+        uid: token.uid,
+        email,
+        code,
+        reuseExisting: false,
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
+      const remaining =
+        err && typeof err === "object" && "remainingCooldownMs" in err
+          ? Number((err as { remainingCooldownMs?: number }).remainingCooldownMs)
+          : config.auth.resendCooldownMs;
       if (msg === "OTP_LOCKED") {
         return NextResponse.json(
           { error: "Too many attempts. Try again in 15 minutes." },
@@ -62,8 +95,8 @@ export async function POST(request: Request) {
       if (msg === "OTP_RESEND_WAIT") {
         return NextResponse.json(
           {
-            error: "Please wait before requesting another code.",
-            resendAfterMs: config.auth.resendCooldownMs,
+            error: `Please wait ${Math.ceil(remaining / 1000)}s before requesting another code.`,
+            resendAfterMs: remaining,
           },
           { status: 429 },
         );
@@ -73,18 +106,18 @@ export async function POST(request: Request) {
 
     const sent = await sendOtpEmail({ to: email, code });
 
+    const showDevOtp =
+      process.env.NODE_ENV === "development" &&
+      process.env.DEV_SHOW_OTP === "true";
+
     return NextResponse.json({
       ok: true,
       maskedEmail: maskEmail(email),
       expiresAt: store.expiresAt,
       resendAfterMs: store.resendAfterMs,
       mode: sent.mode,
-      /** Dev convenience — only when using outbox fallback without real email. */
       devCode:
-        process.env.NODE_ENV !== "production" &&
-        sent.mode === "firebase_link_fallback"
-          ? code
-          : undefined,
+        showDevOtp && sent.mode === "firebase_link_fallback" ? code : undefined,
     });
   } catch (error) {
     if (error instanceof AuthError) {

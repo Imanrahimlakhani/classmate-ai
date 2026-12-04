@@ -1,5 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI, getGeminiModelName } from "@/lib/gemini/client";
+import { generateWithFallback, getGeminiModelName } from "@/lib/gemini/client";
 import {
   WorksheetExtractSchema,
   type WorksheetExtract,
@@ -71,10 +71,9 @@ export async function extractWorksheetQuestions(input: {
   mimeType: string;
   caption?: string;
 }): Promise<WorksheetExtract> {
-  const ai = getGenAI();
   const model = getGeminiModelName();
 
-  const response = await ai.models.generateContent({
+  const response = await generateWithFallback({
     model,
     contents: [
       {

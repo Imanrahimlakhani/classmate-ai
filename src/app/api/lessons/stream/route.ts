@@ -149,6 +149,14 @@ export async function POST(request: Request) {
           encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
         );
       };
+      // Keep proxies (Cloudflare/etc.) from closing idle SSE connections.
+      const heartbeat = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(`: ping ${Date.now()}\n\n`));
+        } catch {
+          /* stream closed */
+        }
+      }, 10_000);
 
       try {
         send({
@@ -396,17 +404,10 @@ export async function POST(request: Request) {
         send({ type: "complete", lessonId });
       } catch (error) {
         console.error("stream lesson failed", error);
-        const message =
-          error instanceof Error
-            ? error.message
-            : "Failed to generate lesson. Please try again.";
-        const friendly = /resource.?exhausted|429/i.test(message)
-          ? "Gemini is busy right now. Wait a few seconds and try again."
-          : /invalid_type|expected.+received|\[\s*\{\s*"code"/i.test(message)
-            ? "I had trouble structuring that answer. Tap Retry, or switch to Explain mode."
-            : message;
-        send({ type: "error", message: friendly });
+        const { friendlyAiError } = await import("@/lib/ai/model");
+        send({ type: "error", message: friendlyAiError(error) });
       } finally {
+        clearInterval(heartbeat);
         controller.close();
       }
     },

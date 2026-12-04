@@ -31,13 +31,37 @@ export function maskEmail(email: string): string {
   return `${local[0]}***@${domain}`;
 }
 
+export async function getActiveOtp(
+  uid: string,
+): Promise<OtpRecord | null> {
+  const snap = await adminDb.collection(OTP_COLLECTION).doc(uid).get();
+  if (!snap.exists) return null;
+  const data = snap.data() as OtpRecord;
+  const now = Date.now();
+  if (data.lockedUntil && new Date(data.lockedUntil).getTime() > now) {
+    return data;
+  }
+  if (new Date(data.expiresAt).getTime() < now) return null;
+  return data;
+}
+
+/**
+ * Store or refresh an OTP. Reuses the same codeHash when `reuseCode` is true
+ * (resend of an unexpired code). Enforces resend cooldown.
+ */
 export async function storeOtp(input: {
   uid: string;
   email: string;
   code: string;
-}): Promise<{ expiresAt: string; resendAfterMs: number }> {
+  /** When true, keep existing hash if still valid — only bump lastSentAt. */
+  reuseExisting?: boolean;
+}): Promise<{
+  expiresAt: string;
+  resendAfterMs: number;
+  reused: boolean;
+  remainingCooldownMs?: number;
+}> {
   const now = Date.now();
-  const expiresAt = new Date(now + config.auth.otpTtlMs).toISOString();
   const ref = adminDb.collection(OTP_COLLECTION).doc(input.uid);
   const snap = await ref.get();
   const prev = snap.data() as OtpRecord | undefined;
@@ -48,9 +72,38 @@ export async function storeOtp(input: {
     prev?.lastSentAt &&
     now - new Date(prev.lastSentAt).getTime() < config.auth.resendCooldownMs
   ) {
-    throw new Error("OTP_RESEND_WAIT");
+    const remaining =
+      config.auth.resendCooldownMs -
+      (now - new Date(prev.lastSentAt).getTime());
+    const err = new Error("OTP_RESEND_WAIT") as Error & {
+      remainingCooldownMs?: number;
+    };
+    err.remainingCooldownMs = Math.max(0, remaining);
+    throw err;
   }
 
+  const stillValid =
+    Boolean(prev) &&
+    new Date(prev!.expiresAt).getTime() > now &&
+    Boolean(prev!.codeHash);
+
+  if (input.reuseExisting && stillValid && prev) {
+    await ref.set(
+      {
+        lastSentAt: new Date(now).toISOString(),
+        updatedAt: new Date(now).toISOString(),
+        email: input.email.toLowerCase(),
+      },
+      { merge: true },
+    );
+    return {
+      expiresAt: prev.expiresAt,
+      resendAfterMs: config.auth.resendCooldownMs,
+      reused: true,
+    };
+  }
+
+  const expiresAt = new Date(now + config.auth.otpTtlMs).toISOString();
   const record: OtpRecord = {
     uid: input.uid,
     email: input.email.toLowerCase(),
@@ -63,7 +116,11 @@ export async function storeOtp(input: {
     lastSentAt: new Date(now).toISOString(),
   };
   await ref.set(record);
-  return { expiresAt, resendAfterMs: config.auth.resendCooldownMs };
+  return {
+    expiresAt,
+    resendAfterMs: config.auth.resendCooldownMs,
+    reused: false,
+  };
 }
 
 export async function verifyOtp(input: {

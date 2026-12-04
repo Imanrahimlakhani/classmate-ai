@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getVideoGeneration } from "@/lib/api/client";
+import { getVideoGeneration, retryVideoGeneration } from "@/lib/api/client";
 import type { VisualLessonPlan } from "@/lib/schemas/visualLesson";
 import { normalizeVisualPlan } from "@/lib/schemas/visualLesson";
 import { VisualLesson } from "@/components/visual/VisualLesson";
 import { Spinner } from "@/components/ui/Spinner";
+import { Button } from "@/components/ui/Button";
+import { friendlyAiError } from "@/lib/ai/errors";
 import { cn } from "@/lib/utils";
 
 const PHASE_LABELS: Record<string, string> = {
@@ -13,6 +15,7 @@ const PHASE_LABELS: Record<string, string> = {
   PROCESSING: "Planning scenes",
   PLANNING: "Planning scenes",
   VERIFYING: "Verifying math",
+  VOICING: "Recording voice",
   RECORDING: "Recording voice",
   RENDERING: "Recording voice",
   UPLOADING: "Recording voice",
@@ -37,9 +40,11 @@ function stepIndexForStatus(status: string): number {
 function BuildingPanel({
   status,
   error,
+  slow,
 }: {
   status: string;
   error: string | null;
+  slow: boolean;
 }) {
   const activeStep = useMemo(() => stepIndexForStatus(status), [status]);
   return (
@@ -79,8 +84,13 @@ function BuildingPanel({
           );
         })}
       </ol>
+      {slow ? (
+        <p className="text-xs text-amber-800 rounded-xl bg-amber-50 border border-amber-100 px-3 py-2">
+          Taking longer than usual — still working. You can keep this tab open.
+        </p>
+      ) : null}
       {error ? (
-        <p className="text-xs text-amber-700">Still working… {error}</p>
+        <p className="text-xs text-foreground-muted">Status: {error}</p>
       ) : null}
     </div>
   );
@@ -90,14 +100,23 @@ export function VisualLessonHost({
   generationId,
   initialPlan,
   onStatusChange,
+  lessonId,
 }: {
   generationId: string;
   initialPlan?: VisualLessonPlan | null;
   onStatusChange?: (status: string) => void;
+  lessonId?: string;
 }) {
   const [status, setStatus] = useState(initialPlan ? "COMPLETED" : "QUEUED");
   const [plan, setPlan] = useState<VisualLessonPlan | null>(initialPlan ?? null);
   const [error, setError] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [activeGenerationId, setActiveGenerationId] = useState(generationId);
+
+  useEffect(() => {
+    setActiveGenerationId(generationId);
+  }, [generationId]);
 
   useEffect(() => {
     if (initialPlan) {
@@ -105,36 +124,63 @@ export function VisualLessonHost({
       setStatus("COMPLETED");
       return;
     }
-    if (!generationId) {
+    if (!activeGenerationId) {
       setStatus("QUEUED");
       return;
     }
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const startedAt = Date.now();
 
     async function poll() {
       try {
-        const res = await getVideoGeneration(generationId);
+        const res = await getVideoGeneration(activeGenerationId);
         if (cancelled) return;
         setStatus(res.status);
         onStatusChange?.(res.status);
-        if (res.visualPlan) {
+        if (Date.now() - startedAt > 60_000) setSlow(true);
+
+        const canPlayPartial =
+          Boolean(res.visualPlan) &&
+          (res.status === "COMPLETED" ||
+            res.partialReady ||
+            (typeof res.readySceneCount === "number" && res.readySceneCount >= 1));
+
+        if (res.visualPlan && canPlayPartial) {
           try {
-            setPlan(normalizeVisualPlan(res.visualPlan));
+            const raw = res.visualPlan as VisualLessonPlan;
+            // Partial plans may have < 3 scenes — play what we have without full zod min.
+            if (
+              res.status !== "COMPLETED" &&
+              Array.isArray(raw.scenes) &&
+              raw.scenes.length >= 1 &&
+              raw.scenes.length < 3
+            ) {
+              setPlan({
+                title: raw.title || "Visual lesson",
+                language: raw.language === "ur" ? "ur" : "en",
+                answerChecked: raw.answerChecked !== false,
+                scenes: raw.scenes,
+              });
+            } else {
+              setPlan(normalizeVisualPlan(res.visualPlan));
+            }
           } catch (err) {
             setError(
-              err instanceof Error ? err.message : "Invalid visual lesson plan.",
+              friendlyAiError(
+                err instanceof Error ? err.message : "Invalid visual lesson plan.",
+              ),
             );
           }
         }
-        if (res.errorMessage) setError(res.errorMessage);
+        if (res.errorMessage) setError(friendlyAiError(res.errorMessage));
         if (res.status === "COMPLETED" && res.visualPlan) return;
         if (res.status === "FAILED" || res.status === "REFUNDED") return;
         timer = setTimeout(poll, 2000);
       } catch (err) {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : "Could not load lesson");
+        setError(friendlyAiError(err));
         timer = setTimeout(poll, 4000);
       }
     }
@@ -144,22 +190,65 @@ export function VisualLessonHost({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [generationId, initialPlan, onStatusChange]);
+  }, [activeGenerationId, initialPlan, onStatusChange]);
 
-  if (plan && status === "COMPLETED") {
-    return <VisualLesson plan={plan} />;
+  async function handleRetry() {
+    if (!lessonId) {
+      setError("Reload the lesson page, then tap Retry.");
+      return;
+    }
+    setRetrying(true);
+    setError(null);
+    setSlow(false);
+    setPlan(null);
+    try {
+      const res = await retryVideoGeneration(lessonId);
+      setActiveGenerationId(res.generationId);
+      setStatus(res.status || "QUEUED");
+    } catch (err) {
+      setError(friendlyAiError(err));
+      setStatus("FAILED");
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  if (plan && (status === "COMPLETED" || status === "VOICING" || status === "RECORDING")) {
+    // Early play once first scene(s) exist; full plan replaces as it completes.
+    if (status === "COMPLETED" || (plan.scenes?.length ?? 0) >= 1) {
+      return (
+        <div className="space-y-3">
+          {status !== "COMPLETED" ? (
+            <p className="text-xs text-sky-800 rounded-xl bg-sky-50 border border-sky-100 px-3 py-2">
+              Playing first scenes while we finish the rest…
+            </p>
+          ) : null}
+          <VisualLesson plan={plan} />
+        </div>
+      );
+    }
   }
 
   if (status === "FAILED" || status === "REFUNDED") {
     return (
-      <p
-        className="text-sm text-red-600 rounded-2xl border border-red-100 bg-red-50 p-4"
+      <div
+        className="rounded-2xl border border-red-100 bg-red-50 p-4 space-y-3"
         role="alert"
       >
-        {error || "Visual lesson generation failed. Credits were refunded."}
-      </p>
+        <p className="text-sm text-red-700">
+          {error || "Visual lesson generation failed. Credits were refunded."}
+        </p>
+        <Button
+          type="button"
+          size="sm"
+          loading={retrying}
+          onClick={() => void handleRetry()}
+        >
+          Retry (free)
+        </Button>
+      </div>
     );
   }
 
-  return <BuildingPanel status={status} error={error} />;
+  return <BuildingPanel status={status} error={error} slow={slow} />;
 }

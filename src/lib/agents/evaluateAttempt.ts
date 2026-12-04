@@ -1,7 +1,6 @@
 import { Type } from "@google/genai";
-import { getGenAI } from "@/lib/gemini/client";
 import { stepsAlgebraicallyEqual, latexToPlain } from "@/lib/visual/latexMath";
-import { getFastModel } from "@/lib/agents/models";
+import { friendlyAiError, generateWithFallback, getFastModel } from "@/lib/agents/models";
 import { EVALUATE_ATTEMPT_PROMPT } from "@/lib/agents/prompts";
 import {
   EvaluateAttemptSchema,
@@ -50,15 +49,15 @@ export async function evaluateAttempt(input: {
     }
   }
 
-  const ai = getGenAI();
-  const response = await ai.models.generateContent({
-    model: getFastModel(),
-    contents: [
-      {
-        role: "user",
-        parts: [
-          {
-            text: `${input.learnerContext || ""}
+  try {
+    const response = await generateWithFallback({
+      model: getFastModel(),
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `${input.learnerContext || ""}
 
 Step goal: ${input.step.goal}
 Expected answer: ${expected}
@@ -66,26 +65,29 @@ Student attempt: ${attempt}
 Subject: ${input.subject || "General"}
 
 Return JSON only.`,
-          },
-        ],
-      },
-    ],
-    config: {
-      systemInstruction: EVALUATE_ATTEMPT_PROMPT,
-      temperature: 0.1,
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          correct: { type: Type.BOOLEAN },
-          partiallyCorrect: { type: Type.BOOLEAN },
-          reason: { type: Type.STRING },
+            },
+          ],
         },
-        required: ["correct", "partiallyCorrect", "reason"],
+      ],
+      config: {
+        systemInstruction: EVALUATE_ATTEMPT_PROMPT,
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            correct: { type: Type.BOOLEAN },
+            partiallyCorrect: { type: Type.BOOLEAN },
+            reason: { type: Type.STRING },
+          },
+          required: ["correct", "partiallyCorrect", "reason"],
+        },
       },
-    },
-  });
+    });
 
-  const raw = parseJsonObject(extractModelText(response));
-  return EvaluateAttemptSchema.parse(raw);
+    const raw = parseJsonObject(extractModelText(response));
+    return EvaluateAttemptSchema.parse(raw);
+  } catch (err) {
+    throw new Error(friendlyAiError(err));
+  }
 }

@@ -47,16 +47,23 @@ export async function GET(
       videoUrl = await getSignedVideoUrl(String(generation.storagePath));
     }
 
-    const visualPlan =
-      generation.status === "COMPLETED"
-        ? await signVisualPlan(generation.visualPlan as VisualLessonPlan)
-        : generation.visualPlan ?? null;
+    const shouldSign =
+      generation.status === "COMPLETED" ||
+      Boolean(generation.partialReady) ||
+      generation.status === "VOICING" ||
+      generation.status === "RECORDING";
+
+    const visualPlan = shouldSign
+      ? await signVisualPlan(generation.visualPlan as VisualLessonPlan)
+      : ((generation.visualPlan as VisualLessonPlan | null) ?? null);
 
     return NextResponse.json({
       generation: {
         ...generation,
         videoUrl,
         visualPlan,
+        partialReady: Boolean(generation.partialReady),
+        readySceneCount: generation.readySceneCount ?? null,
       },
     });
   } catch (error) {

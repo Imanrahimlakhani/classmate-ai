@@ -1,7 +1,8 @@
 const DEFAULT_PROJECT_ID = "gdp-event-tcbkeb";
-const DEFAULT_GEMINI_LOCATION = "global";
+/** Regional Vertex endpoint — "global" 404s publisher models on this project. */
+const DEFAULT_GEMINI_LOCATION = "us-central1";
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
-/** Same as strong model — gemini-2.5-flash is not enabled on this Vertex project. */
+/** Never use gemini-2.5-flash / 1.5-flash — not enabled on gdp-event-tcbkeb. */
 const DEFAULT_GEMINI_FAST_MODEL = "gemini-3.5-flash";
 const DEFAULT_TEACHER_PERSONA = "Miss Ayesha";
 

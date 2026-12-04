@@ -22,6 +22,26 @@ export interface ArithmeticStepCheck {
 
 const DISALLOWED_CALC_CHARS = /[^0-9+\-*/().,%\s^eE]/;
 
+/** Strip physics/chem units so mathjs doesn't choke on "2 m/s^2" or "5 s". */
+export function stripMathUnits(expression: string): string {
+  let s = expression.trim();
+  // Compound units
+  s = s.replace(
+    /\b(m\/s\^?2|m\/s²|ms\^-2|km\/h|km\/hr|m\/s|cm\/s|ft\/s|mph|N\/m|kg\/m\^?3|g\/cm\^?3)\b/gi,
+    "",
+  );
+  // Units after a number (keep algebra variable x alone)
+  s = s.replace(
+    /(\d)\s*(km|cm|mm|ms|kg|mg|mol|hrs?|mins?|secs?|sec|min|hr|s|m|h|g|N|J|W|Pa|Hz|V|A)\b/gi,
+    "$1",
+  );
+  s = s.replace(
+    /\b(km|cm|mm|ms|kg|mg|mol|hrs?|mins?|secs?)\b/gi,
+    "",
+  );
+  return s.replace(/\s+/g, " ").trim();
+}
+
 export function extractQuestionFromImage(args: {
   imageMimeType?: string;
   note?: string;
@@ -48,10 +68,16 @@ export function calculator(expression: string): {
   }
   // Drop trailing claimed results after ≈ or →
   trimmed = trimmed.split(/[≈→]/)[0]?.trim() || trimmed;
+  trimmed = stripMathUnits(trimmed);
 
   if (!trimmed) throw new Error("Expression is empty.");
   if (DISALLOWED_CALC_CHARS.test(trimmed)) {
-    throw new Error("Expression contains unsupported characters.");
+    // Last resort: keep only math-safe characters
+    const scrubbed = trimmed.replace(/[^0-9+\-*/().,%\s^eE]/g, " ").replace(/\s+/g, " ").trim();
+    if (!scrubbed || DISALLOWED_CALC_CHARS.test(scrubbed)) {
+      throw new Error("Expression contains unsupported characters.");
+    }
+    trimmed = scrubbed;
   }
 
   const normalized = trimmed.replace(/\^/g, "**");

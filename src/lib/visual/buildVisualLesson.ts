@@ -7,13 +7,39 @@ import {
   synthesizeSpeech,
 } from "@/lib/video/tts";
 import { uploadBuffer } from "@/lib/storage/gcs";
+import { friendlyAiError } from "@/lib/ai/model";
 import type { PreferredLanguage } from "@/lib/types";
 
 export type VisualBuildPhase =
+  | "QUEUED"
   | "PLANNING"
   | "VERIFYING"
+  | "VOICING"
   | "RECORDING"
   | "COMPLETED";
+
+const PLAN_TIMEOUT_MS = 60_000;
+const VOICE_TIMEOUT_MS = 90_000;
+const TOTAL_TIMEOUT_MS = 4 * 60_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(
+      () => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)),
+      ms,
+    );
+    promise.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (err) => {
+        clearTimeout(t);
+        reject(err);
+      },
+    );
+  });
+}
 
 export async function buildVisualLesson(input: {
   lesson: LessonContent;
@@ -22,44 +48,85 @@ export async function buildVisualLesson(input: {
   generationId: string;
   learnerContext?: string;
   onPhase?: (phase: VisualBuildPhase) => Promise<void> | void;
+  /** Called after each scene is voiced so the client can start early. */
+  onPartialPlan?: (plan: VisualLessonPlan, readySceneCount: number) => Promise<void> | void;
 }): Promise<{ plan: VisualLessonPlan; durationSec: number }> {
   const language = (
     input.lesson.language === "ur" ? "ur" : "en"
   ) as PreferredLanguage;
 
-  await input.onPhase?.("PLANNING");
-  const drafted = await planVisualLesson(input.lesson, input.learnerContext);
-
-  await input.onPhase?.("VERIFYING");
-  const verified = await verifyAndRepairVisualPlan(drafted, input.lesson);
-
-  await input.onPhase?.("RECORDING");
-  let totalDuration = 0;
-  const scenes = [];
-
-  for (let i = 0; i < verified.scenes.length; i++) {
-    const scene = verified.scenes[i]!;
-    const audio = await synthesizeSpeech(scene.narration, language);
-    const storagePath = `visual-lessons/${input.userId}/${input.lessonId}/${input.generationId}/scene-${i}.mp3`;
-    const gsUri = await uploadBuffer(audio, storagePath, "audio/mpeg");
-    const durationSec =
-      estimateSpeechDurationSec(scene.narration, language) ||
-      Math.max(2, audio.length / 16000);
-    totalDuration += durationSec;
-    scenes.push({
-      ...scene,
-      audioStoragePath: gsUri,
-      durationSec,
-    });
-  }
-
-  await input.onPhase?.("COMPLETED");
-  return {
-    plan: {
-      ...verified,
-      language,
-      scenes,
-    },
-    durationSec: totalDuration,
+  const started = Date.now();
+  const assertBudget = (label: string) => {
+    if (Date.now() - started > TOTAL_TIMEOUT_MS) {
+      throw new Error(`${label}: visual lesson exceeded 4 minute budget`);
+    }
   };
+
+  try {
+    await input.onPhase?.("PLANNING");
+    assertBudget("planning");
+    const drafted = await withTimeout(
+      planVisualLesson(input.lesson, input.learnerContext),
+      PLAN_TIMEOUT_MS,
+      "Planning scenes",
+    );
+
+    await input.onPhase?.("VERIFYING");
+    assertBudget("verifying");
+    const verified = await withTimeout(
+      verifyAndRepairVisualPlan(drafted, input.lesson),
+      45_000,
+      "Verifying scenes",
+    );
+
+    await input.onPhase?.("VOICING");
+    await input.onPhase?.("RECORDING");
+    let totalDuration = 0;
+    const scenes = [];
+
+    for (let i = 0; i < verified.scenes.length; i++) {
+      assertBudget(`voicing scene ${i + 1}`);
+      const scene = verified.scenes[i]!;
+      const audio = await withTimeout(
+        synthesizeSpeech(scene.narration, language),
+        VOICE_TIMEOUT_MS,
+        `Recording voice for scene ${i + 1}`,
+      );
+      const storagePath = `visual-lessons/${input.userId}/${input.lessonId}/${input.generationId}/scene-${i}.mp3`;
+      const gsUri = await uploadBuffer(audio, storagePath, "audio/mpeg");
+      const durationSec =
+        estimateSpeechDurationSec(scene.narration, language) ||
+        Math.max(2, audio.length / 16000);
+      totalDuration += durationSec;
+      scenes.push({
+        ...scene,
+        audioStoragePath: gsUri,
+        durationSec,
+      });
+
+      // Stream first scenes to the player ASAP (target: first frame < 25s).
+      if (input.onPartialPlan && (i === 0 || i === verified.scenes.length - 1)) {
+        await input.onPartialPlan(
+          {
+            ...verified,
+            language,
+            scenes: [...scenes],
+          },
+          scenes.length,
+        );
+      }
+    }
+
+    await input.onPhase?.("COMPLETED");
+    return {
+      plan: {
+        ...verified,
+        language,
+        scenes,
+      },
+      durationSec: totalDuration,
+    };
+  } catch (err) {
+    throw new Error(friendlyAiError(err));
+  }
 }

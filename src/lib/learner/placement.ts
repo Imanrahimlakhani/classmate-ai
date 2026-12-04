@@ -1,5 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI, getGeminiModelName } from "@/lib/gemini/client";
+import { generateWithFallback, getGeminiModelName } from "@/lib/gemini/client";
 import { calculator } from "@/lib/gemini/tools";
 import type { LearnerProfile } from "@/lib/learner/types";
 
@@ -84,9 +84,8 @@ export async function generatePlacementQuestions(input: {
   language: string;
 }): Promise<PlacementQuestion[]> {
   const subject = input.hardSubjects[0] || "Math";
-  const ai = getGenAI();
   const model = getGeminiModelName();
-  const response = await ai.models.generateContent({
+  const response = await generateWithFallback({
     model,
     contents: [
       {
@@ -165,9 +164,8 @@ export async function summarizePlacement(input: {
     difficulty: string;
   }>;
 }): Promise<PlacementResult> {
-  const ai = getGenAI();
   const model = getGeminiModelName();
-  const response = await ai.models.generateContent({
+  const response = await generateWithFallback({
     model,
     contents: [
       {

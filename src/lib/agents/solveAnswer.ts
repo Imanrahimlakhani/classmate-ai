@@ -1,6 +1,5 @@
 import { Type } from "@google/genai";
-import { getGenAI } from "@/lib/gemini/client";
-import { getStrongModel } from "@/lib/agents/models";
+import { generateWithFallback, getStrongModel } from "@/lib/agents/models";
 import { executeTool, toolDeclarations } from "@/lib/gemini/tools";
 import { extractModelText, parseJsonObject } from "@/lib/agents/json";
 import { MAX_TOOL_ITERATIONS } from "@/lib/config";
@@ -51,7 +50,6 @@ export async function solveAnswerOnly(input: {
   learnerContext?: string;
   onProgress?: AgentProgressHandler;
 }): Promise<LessonContent> {
-  const ai = getGenAI();
   const report = input.onProgress;
 
   report?.({
@@ -99,7 +97,7 @@ Return ONLY JSON: subject, topic, extractedQuestion, finalAnswer.`,
   let finalText = "";
 
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
-    const response = await ai.models.generateContent({
+    const response = await generateWithFallback({
       model: getStrongModel(),
       contents,
       config: {
@@ -182,7 +180,7 @@ Return ONLY JSON: subject, topic, extractedQuestion, finalAnswer.`,
           },
         ],
       });
-      const locked = await ai.models.generateContent({
+      const locked = await generateWithFallback({
         model: getStrongModel(),
         contents,
         config: {

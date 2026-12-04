@@ -1,7 +1,6 @@
 import { Type } from "@google/genai";
-import { getGenAI } from "@/lib/gemini/client";
 import { executeTool, toolDeclarations } from "@/lib/gemini/tools";
-import { getStrongModel } from "@/lib/agents/models";
+import { generateWithFallback, getStrongModel } from "@/lib/agents/models";
 import { GUIDE_SOLVER_PROMPT } from "@/lib/agents/prompts";
 import {
   GuidePlanSchema,
@@ -172,7 +171,6 @@ export async function solveGuide(input: {
   plan: GuidePlan;
   verificationReport: { items: Array<{ label: string; ok: boolean }>; summary?: string };
 }> {
-  const ai = getGenAI();
   const report = input.onProgress;
 
   report?.({
@@ -220,7 +218,7 @@ Use calculator/symbolic_math tools to verify. Then return ONLY JSON for the guid
   let finalText = "";
 
   for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
-    const response = await ai.models.generateContent({
+    const response = await generateWithFallback({
       model: getStrongModel(),
       contents,
       config: {
@@ -304,7 +302,7 @@ Use calculator/symbolic_math tools to verify. Then return ONLY JSON for the guid
           },
         ],
       });
-      const locked = await ai.models.generateContent({
+      const locked = await generateWithFallback({
         model: getStrongModel(),
         contents,
         config: {

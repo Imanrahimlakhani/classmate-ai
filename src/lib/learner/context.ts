@@ -40,14 +40,24 @@ export async function getLearnerProfile(uid: string): Promise<LearnerBundle> {
   }
 }
 
-function stageVocabGuidance(stage: ReturnType<typeof inferLearnerStage>): string {
+function stageVocabGuidance(
+  stage: ReturnType<typeof inferLearnerStage>,
+  program?: string | null,
+): string {
+  const prog = (program || "").toLowerCase();
+  const isAccounting =
+    /account|finance|bba|commerce|audit|cma|acca|ca\b/.test(prog);
+
   switch (stage) {
     case "school":
-      return "Use simple vocabulary, short sentences, and concrete examples. Avoid jargon.";
+      return "Use simple vocabulary, short sentences, and concrete examples. Avoid jargon. Never use advanced linguistics terms.";
     case "secondary":
       return "Use clear board-exam language; introduce technical terms gently with a one-line gloss.";
     case "university":
-      return "Use technical, rigorous vocabulary with proper notation and short derivations where useful.";
+      if (isAccounting) {
+        return "Use undergrad accounting language: adjusting entries, capital interest, profit sharing, ledgers. Prefer Financial Accounting / Cost Accounting / Business Math / Economics / Auditing examples — never 'future engineer' metaphors.";
+      }
+      return "Use technical, rigorous vocabulary with proper notation and short derivations where useful. Match the student's degree subjects.";
     case "self_learner":
       return "Be exam-focused: concise strategies, high-yield points, and practiced phrasing.";
   }
@@ -142,7 +152,12 @@ export function buildLearnerContext(
       : "",
     mastered.length ? `Mastered: ${mastered.join("; ")}.` : "",
     a11y.length ? `Accessibility: ${a11y.join(", ")}.` : "",
-    stageVocabGuidance(stage),
+    stageVocabGuidance(stage, profile.program),
+    profile.language === "en"
+      ? "Language lock: English only — no Urdu greetings or interjections (no Assalam-o-Alaikum, Shabash, Bohat acha) unless the learner language is Mix/Urdu."
+      : profile.language === "mix"
+        ? "Mix mode: light Urdu encouragements OK alongside English."
+        : "Respond primarily in Urdu as configured.",
     `Baseline grade number ~${gradeNumberFromLabel(profile.grade)}. Celebrate effort; never say "wrong" or "incorrect".`,
   ];
 

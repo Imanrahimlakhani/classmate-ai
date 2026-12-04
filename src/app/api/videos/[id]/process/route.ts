@@ -5,6 +5,7 @@ import { buildVisualLesson } from "@/lib/visual/buildVisualLesson";
 import { normalizeLessonContent } from "@/lib/schemas/lesson";
 import { getUserProfile } from "@/lib/credits/credits";
 import { buildLearnerContext, getLearnerProfile } from "@/lib/learner/context";
+import { friendlyAiError } from "@/lib/ai/model";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,22 +43,27 @@ export async function POST(
   }
 
   const generation = genSnap.data()!;
-  if (["COMPLETED", "RECORDING", "VERIFYING", "PLANNING"].includes(generation.status)) {
-    // Allow retry only from QUEUED/PROCESSING/FAILED-ish; skip if actively mid-build
-    // unless stuck > 3 minutes.
-    if (generation.status === "COMPLETED") {
-      return NextResponse.json({ ok: true, status: generation.status });
-    }
+  if (generation.status === "COMPLETED") {
+    return NextResponse.json({ ok: true, status: generation.status });
+  }
+
+  // Skip if actively mid-build unless stuck > 2 minutes.
+  if (["PLANNING", "VERIFYING", "VOICING", "RECORDING", "PROCESSING"].includes(generation.status)) {
     const updatedAt = Date.parse(
-      String(generation.updatedAt || generation.completedAt || 0),
+      String(generation.updatedAt || generation.createdAt || 0),
     );
     const stuckMs = Date.now() - (Number.isFinite(updatedAt) ? updatedAt : 0);
-    if (stuckMs < 3 * 60 * 1000) {
+    if (stuckMs < 2 * 60 * 1000) {
       return NextResponse.json({ ok: true, status: generation.status });
     }
   }
 
   try {
+    await setStatus(generationId, "QUEUED", {
+      kind: "visual_lesson",
+      phase: "queued",
+      errorMessage: null,
+    });
     await setStatus(generationId, "PROCESSING", {
       kind: "visual_lesson",
       phase: "starting",
@@ -86,10 +92,31 @@ export async function POST(
       generationId,
       learnerContext,
       onPhase: async (phase) => {
-        await setStatus(generationId, phase, {
+        const status =
+          phase === "VOICING" || phase === "RECORDING"
+            ? "VOICING"
+            : phase === "COMPLETED"
+              ? "COMPLETED"
+              : phase;
+        await setStatus(generationId, status, {
           kind: "visual_lesson",
           phase,
         });
+      },
+      onPartialPlan: async (partial, readySceneCount) => {
+        await genRef.set(
+          {
+            status: "VOICING",
+            kind: "visual_lesson",
+            phase: "VOICING",
+            visualPlan: partial,
+            readySceneCount,
+            updatedAt: new Date().toISOString(),
+            // Allow early play once first scene exists
+            partialReady: readySceneCount >= 1,
+          },
+          { merge: true },
+        );
       },
     });
 
@@ -103,7 +130,9 @@ export async function POST(
         completedAt,
         updatedAt: completedAt,
         durationSec: built.durationSec,
-        // Clear legacy MP4 fields so clients don't wait on videoUrl.
+        partialReady: true,
+        readySceneCount: built.plan.scenes.length,
+        errorMessage: null,
         storagePath: null,
         videoUrl: null,
       },
@@ -113,11 +142,17 @@ export async function POST(
     return NextResponse.json({ ok: true, status: "COMPLETED" });
   } catch (error) {
     console.error("visual lesson process failed", error);
-    const message =
-      error instanceof Error ? error.message : "Visual lesson generation failed";
-    await setStatus(generationId, "FAILED", { errorMessage: message });
+    const message = friendlyAiError(error);
+    await setStatus(generationId, "FAILED", {
+      errorMessage: message,
+      phase: "failed",
+    });
     try {
       await refundVideoCredits(String(generation.userId), generationId);
+      await setStatus(generationId, "REFUNDED", {
+        errorMessage: message,
+        refundStatus: "REFUNDED",
+      });
     } catch (refundError) {
       console.error("refund failed", refundError);
     }
