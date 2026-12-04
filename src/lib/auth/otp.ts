@@ -1,0 +1,201 @@
+import { createHash, randomInt } from "crypto";
+import { adminAuth, adminDb } from "@/lib/firebase/admin";
+import { config } from "@/lib/config";
+
+const OTP_COLLECTION = "emailOtps";
+
+export type OtpRecord = {
+  uid: string;
+  email: string;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+  lockedUntil?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastSentAt?: string;
+};
+
+function hashCode(code: string, uid: string): string {
+  return createHash("sha256").update(`${uid}:${code}`).digest("hex");
+}
+
+export function generateOtpCode(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
+}
+
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split("@");
+  if (!local || !domain) return email;
+  if (local.length <= 1) return `*@${domain}`;
+  return `${local[0]}***@${domain}`;
+}
+
+export async function storeOtp(input: {
+  uid: string;
+  email: string;
+  code: string;
+}): Promise<{ expiresAt: string; resendAfterMs: number }> {
+  const now = Date.now();
+  const expiresAt = new Date(now + config.auth.otpTtlMs).toISOString();
+  const ref = adminDb.collection(OTP_COLLECTION).doc(input.uid);
+  const snap = await ref.get();
+  const prev = snap.data() as OtpRecord | undefined;
+  if (prev?.lockedUntil && new Date(prev.lockedUntil).getTime() > now) {
+    throw new Error("OTP_LOCKED");
+  }
+  if (
+    prev?.lastSentAt &&
+    now - new Date(prev.lastSentAt).getTime() < config.auth.resendCooldownMs
+  ) {
+    throw new Error("OTP_RESEND_WAIT");
+  }
+
+  const record: OtpRecord = {
+    uid: input.uid,
+    email: input.email.toLowerCase(),
+    codeHash: hashCode(input.code, input.uid),
+    expiresAt,
+    attempts: 0,
+    lockedUntil: null,
+    createdAt: prev?.createdAt || new Date(now).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+    lastSentAt: new Date(now).toISOString(),
+  };
+  await ref.set(record);
+  return { expiresAt, resendAfterMs: config.auth.resendCooldownMs };
+}
+
+export async function verifyOtp(input: {
+  uid: string;
+  code: string;
+}): Promise<{ ok: true } | { ok: false; reason: string; remainingAttempts?: number }> {
+  const ref = adminDb.collection(OTP_COLLECTION).doc(input.uid);
+  const snap = await ref.get();
+  if (!snap.exists) return { ok: false, reason: "NO_CODE" };
+  const data = snap.data() as OtpRecord;
+  const now = Date.now();
+
+  if (data.lockedUntil && new Date(data.lockedUntil).getTime() > now) {
+    return { ok: false, reason: "LOCKED" };
+  }
+  if (new Date(data.expiresAt).getTime() < now) {
+    return { ok: false, reason: "EXPIRED" };
+  }
+
+  const expected = hashCode(input.code.trim(), input.uid);
+  if (expected !== data.codeHash) {
+    const attempts = (data.attempts || 0) + 1;
+    const updates: Partial<OtpRecord> = {
+      attempts,
+      updatedAt: new Date(now).toISOString(),
+    };
+    if (attempts >= config.auth.otpMaxAttempts) {
+      updates.lockedUntil = new Date(now + config.auth.otpLockMs).toISOString();
+    }
+    await ref.set(updates, { merge: true });
+    return {
+      ok: false,
+      reason: attempts >= config.auth.otpMaxAttempts ? "LOCKED" : "INVALID",
+      remainingAttempts: Math.max(0, config.auth.otpMaxAttempts - attempts),
+    };
+  }
+
+  await ref.delete();
+  await adminAuth.updateUser(input.uid, { emailVerified: true });
+  try {
+    const user = await adminAuth.getUser(input.uid);
+    await adminAuth.setCustomUserClaims(input.uid, {
+      ...(user.customClaims || {}),
+      emailVerified: true,
+    });
+  } catch (err) {
+    console.warn("[otp] setCustomUserClaims failed", err);
+  }
+  await adminDb.collection("users").doc(input.uid).set(
+    {
+      emailVerified: true,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true },
+  );
+  return { ok: true };
+}
+
+export async function sendOtpEmail(input: {
+  to: string;
+  code: string;
+}): Promise<{ mode: "otp_email" | "firebase_link_fallback" }> {
+  const provider = config.email.provider;
+  const subject = "Your ClassMate AI verification code";
+  const body = `Your ClassMate AI code is ${input.code}. It expires in 10 minutes.\n\nIf you didn't request this, you can ignore this email.`;
+
+  if (provider === "resend" && config.email.resendApiKey) {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.email.resendApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: config.email.from,
+        to: [input.to],
+        subject,
+        text: body,
+      }),
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`Resend failed: ${text}`);
+    }
+    return { mode: "otp_email" };
+  }
+
+  if (provider === "smtp" && config.email.smtpUrl) {
+    // Lightweight SMTP via fetch to a mail gateway is preferred; for buildathon
+    // write to mailOutbox so ops can wire Trigger Email / SMTP later.
+    await adminDb.collection("mailOutbox").add({
+      to: input.to,
+      subject,
+      text: body,
+      createdAt: new Date().toISOString(),
+      provider: "smtp",
+      smtpUrlConfigured: true,
+    });
+    return { mode: "otp_email" };
+  }
+
+  // Firebase Trigger Email extension pattern: write to `mail` collection.
+  if (provider === "trigger_email" || process.env.FIREBASE_TRIGGER_EMAIL === "1") {
+    await adminDb.collection("mail").add({
+      to: [input.to],
+      message: {
+        subject,
+        text: body,
+      },
+    });
+    return { mode: "otp_email" };
+  }
+
+  // Fallback: Firebase email verification link + local outbox for the OTP.
+  let verificationLink: string | null = null;
+  try {
+    verificationLink = await adminAuth.generateEmailVerificationLink(input.to);
+  } catch (err) {
+    console.warn("[otp] generateEmailVerificationLink failed", err);
+  }
+
+  await adminDb.collection("mailOutbox").add({
+    to: input.to,
+    subject,
+    text: verificationLink
+      ? `${body}\n\nOr verify via this link:\n${verificationLink}`
+      : body,
+    code: input.code,
+    verificationLink,
+    createdAt: new Date().toISOString(),
+    provider: "dev_outbox",
+  });
+  console.info(`[otp] code for ${input.to}: ${input.code}`);
+  return { mode: "firebase_link_fallback" };
+}

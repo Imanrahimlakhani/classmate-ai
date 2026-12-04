@@ -16,6 +16,7 @@ import {
 } from "firebase/auth";
 import { getClientAuth } from "@/lib/firebase/client";
 import { ensureUser } from "@/lib/api/client";
+import { establishSession } from "@/lib/auth/post-auth";
 import type { UserProfile } from "@/lib/types";
 
 type PreferredLanguage = "en" | "ur";
@@ -99,6 +100,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         setError(null);
+        void establishSession(nextUser).catch(() => {
+          /* session cookie is best-effort for middleware */
+        });
         const next = await ensureUser({
           displayName: fallbackDisplayName(nextUser),
           photoURL: nextUser.photoURL,
@@ -119,6 +123,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           credits: 0,
           preferredLanguage: "en",
           learningLevel: "intermediate",
+          emailVerified: Boolean(nextUser.emailVerified),
+          onboardingComplete: false,
           registrationBonusAwarded: false,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -134,6 +140,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    try {
+      await fetch("/api/auth/session", { method: "DELETE" });
+    } catch {
+      /* ignore */
+    }
     await firebaseSignOut(getClientAuth());
     setProfile(null);
     setUser(null);

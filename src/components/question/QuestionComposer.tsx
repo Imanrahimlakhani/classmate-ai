@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Camera, FileUp, RefreshCw, ScanLine, Send } from "lucide-react";
 import { VIDEO_ENABLED, config } from "@/lib/config";
 import {
+  ApiError,
   createLessonStreaming,
   requestVideoGeneration,
   scanWorksheet,
@@ -20,13 +21,15 @@ import {
 } from "@/components/lesson/AgentProcessPanel";
 import type { AgentStepState } from "@/lib/agent/progress";
 import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
+import { InputAssessBanner } from "@/components/lesson/InputAssessBanner";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
-import { Badge } from "@/components/ui/Badge";
 import { CameraCapture, type CapturedImage } from "@/components/question/CameraCapture";
 import { MicDictateButton } from "@/components/question/MicDictateButton";
 import { useSpeechDictation } from "@/hooks/useSpeechDictation";
+import { inferTeachingMode } from "@/lib/agents/classify";
+import type { TeachingMode } from "@/lib/learner/types";
 
 const ALLOWED_IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -42,9 +45,18 @@ type LessonPreview = {
   finalAnswer: string;
 };
 
+export type LessonCreatedPayload = {
+  lessonId: string;
+  visual?: boolean;
+  generationId?: string;
+};
+
 export interface QuestionComposerProps {
   className?: string;
-  onLessonCreated?: (lessonId: string) => void;
+  onLessonCreated?: (payload: LessonCreatedPayload) => void;
+  /** Keep the user on this page and stream into an inline lesson view. */
+  inlineLesson?: boolean;
+  hero?: boolean;
 }
 
 function dataUrlToBase64(dataUrl: string): string {
@@ -64,26 +76,42 @@ function fileToDataUrl(file: File): Promise<string> {
 export function QuestionComposer({
   className,
   onLessonCreated,
+  inlineLesson = false,
+  hero = false,
 }: QuestionComposerProps) {
   const router = useRouter();
   const { preferredLanguage, setPreferredLanguageLocal, credits } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const dropRef = useRef<HTMLDivElement>(null);
 
-  const [question, setQuestion] = useState("");
+  const [question, setQuestion] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const warmup = new URLSearchParams(window.location.search).get("warmup");
+    if (warmup) {
+      return `Quick warm-up: help me practise ${warmup} with one short question.`;
+    }
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q) return q;
+    try {
+      const seed = sessionStorage.getItem("classmate_ask_seed");
+      if (seed) {
+        sessionStorage.removeItem("classmate_ask_seed");
+        return seed;
+      }
+    } catch {
+      /* ignore */
+    }
+    return "";
+  });
   const [mode, setMode] = useState<DeliveryMode>("written");
   const [language, setLanguage] = useState<Lang>(preferredLanguage);
-
-  useEffect(() => {
-    setLanguage(preferredLanguage);
-  }, [preferredLanguage]);
-
-  useEffect(() => {
-    if (!VIDEO_ENABLED && mode === "video") {
-      setMode("written");
-    }
-  }, [mode]);
-
+  const [teachMode, setTeachMode] = useState<TeachingMode>(() => {
+    if (typeof window === "undefined") return "explain";
+    const saved = window.localStorage.getItem("classmate_teach_mode");
+    return saved === "guide" || saved === "explain" ? saved : "explain";
+  });
+  const [teachModeTouched, setTeachModeTouched] = useState(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageMime, setImageMime] = useState<string | null>(null);
   const [inputType, setInputType] = useState<"TEXT" | "CAMERA" | "UPLOAD">(
@@ -96,6 +124,35 @@ export function QuestionComposer({
   const [agentSteps, setAgentSteps] = useState<AgentStepState[] | null>(null);
   const [agentStatus, setAgentStatus] = useState<string | null>(null);
   const [preview, setPreview] = useState<LessonPreview | null>(null);
+  const [assessBanner, setAssessBanner] = useState<{
+    issues: string[];
+    extractedText: string;
+  } | null>(null);
+  const [forceAssessProceed, setForceAssessProceed] = useState(false);
+
+  useEffect(() => {
+    setLanguage(preferredLanguage);
+  }, [preferredLanguage]);
+
+  useEffect(() => {
+    if (!VIDEO_ENABLED && mode === "video") {
+      setMode("written");
+    }
+  }, [mode]);
+
+  useEffect(() => {
+    if (teachModeTouched) return;
+    const inferred = inferTeachingMode(
+      question,
+      imagePreview ? inputType : "TEXT",
+    );
+    setTeachMode(inferred);
+  }, [question, imagePreview, inputType, teachModeTouched]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem("classmate_teach_mode", teachMode);
+  }, [teachMode]);
 
   const mic = useSpeechDictation({
     lang: language,
@@ -140,7 +197,7 @@ export function QuestionComposer({
     setPreferredLanguageLocal(next);
   }
 
-  async function handleSubmit() {
+  async function handleSubmit(opts?: { forceAssessProceed?: boolean }) {
     mic.stop();
     const trimmed = question.trim();
     if (!trimmed && !imagePreview) {
@@ -155,10 +212,22 @@ export function QuestionComposer({
       return;
     }
     setError(null);
+    setAssessBanner(null);
     setPreview(null);
     setSubmitting(true);
     setAgentSteps(createInitialAgentSteps());
-    setAgentStatus("ClassMate AI agent is working…");
+    // Visual needs a full explain-mode lesson for scenes — don't take the Guide path.
+    const lessonTeachMode = wantVisual ? "explain" : teachMode;
+    setAgentStatus(
+      wantVisual
+        ? "Building your visual lesson…"
+        : lessonTeachMode === "guide"
+          ? "Preparing guided steps…"
+          : "ClassMate AI agent is working…",
+    );
+    const proceed =
+      opts?.forceAssessProceed || forceAssessProceed || false;
+    let earlyVisualStarted = false;
     try {
       const { lessonId } = await createLessonStreaming(
         {
@@ -168,10 +237,20 @@ export function QuestionComposer({
           inputType: imagePreview ? inputType : "TEXT",
           imageBase64: imagePreview ? dataUrlToBase64(imagePreview) : undefined,
           mimeType: imageMime ?? undefined,
+          mode: lessonTeachMode,
+          forceAssessProceed: proceed || undefined,
         },
         (event) => {
           if (event.type === "status") {
-            setAgentStatus(event.message);
+            if (!wantVisual) setAgentStatus(event.message);
+            return;
+          }
+          if (event.type === "input_assess") {
+            setAssessBanner({
+              issues: event.assessment.issues || [],
+              extractedText: event.assessment.extractedText || "",
+            });
+            setAgentStatus("Photo needs a closer look.");
             return;
           }
           if (event.type === "step") {
@@ -181,14 +260,28 @@ export function QuestionComposer({
             return;
           }
           if (event.type === "lesson") {
+            if (wantVisual) {
+              setPreview({
+                lessonId: event.lessonId,
+                subject: event.preview.subject,
+                topic: event.preview.topic,
+                extractedQuestion: event.preview.extractedQuestion,
+                sections: [],
+                finalAnswer: "",
+              });
+              setAgentStatus("Charging credits & starting visual lesson…");
+              return;
+            }
             setPreview({
               lessonId: event.lessonId,
               ...event.preview,
             });
             setAgentStatus(
-              wantVisual
-                ? "Written base ready — starting visual lesson…"
-                : "Explanation ready — opening full lesson…",
+              inlineLesson
+                ? "Lesson ready"
+                : lessonTeachMode === "guide"
+                  ? "Guide ready — opening…"
+                  : "Explanation ready — opening full lesson…",
             );
             requestAnimationFrame(() => {
               previewRef.current?.scrollIntoView({
@@ -201,20 +294,31 @@ export function QuestionComposer({
           if (event.type === "complete") {
             setAgentStatus(
               wantVisual
-                ? "Starting narrated visual lesson…"
+                ? "Opening your visual lesson…"
                 : "Lesson ready — opening…",
             );
           }
         },
       );
-      onLessonCreated?.(lessonId);
+      setForceAssessProceed(false);
 
       if (wantVisual) {
         setAgentStatus("Charging credits & building visual lesson…");
+        earlyVisualStarted = true;
         const visual = await requestVideoGeneration({
           lessonId,
           clientRequestId: uuidv4(),
         });
+        const payload: LessonCreatedPayload = {
+          lessonId,
+          visual: true,
+          generationId: visual.generationId,
+        };
+        if (inlineLesson) {
+          onLessonCreated?.(payload);
+          setAgentStatus(null);
+          return;
+        }
         router.push(
           `/lesson/${lessonId}?visual=1${
             visual.generationId ? `&gid=${visual.generationId}` : ""
@@ -223,10 +327,30 @@ export function QuestionComposer({
         return;
       }
 
+      if (inlineLesson) {
+        onLessonCreated?.({ lessonId });
+        setAgentStatus(null);
+        return;
+      }
+
       await new Promise((r) => setTimeout(r, 700));
       router.push(`/lesson/${lessonId}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start lesson.");
+      if (err instanceof ApiError && err.message === "INPUT_ASSESS_BLOCKED") {
+        setAgentStatus(null);
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : "Could not start lesson.";
+      setError(
+        /without a result|connection|network|failed to fetch|too long/i.test(
+          message,
+        )
+          ? `${message} Tap Send to retry.`
+          : wantVisual
+            ? `${message} Visual lesson failed — tap Retry, or switch to Explain.`
+            : message,
+      );
       setAgentStatus(null);
     } finally {
       setSubmitting(false);
@@ -261,163 +385,212 @@ export function QuestionComposer({
       ? mic.livePreview
       : question;
 
+  async function attachFile(file: File) {
+    if (!ALLOWED_IMAGE_MIME.has(file.type)) {
+      setError("Please upload a JPEG, PNG, or WebP image.");
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setError("Image is too large. Maximum size is 8 MB.");
+      return;
+    }
+    setError(null);
+    const dataUrl = await fileToDataUrl(file);
+    setImagePreview(dataUrl);
+    setImageMime(file.type);
+    setInputType("UPLOAD");
+  }
+
+  useEffect(() => {
+    function onPaste(e: ClipboardEvent) {
+      const item = [...(e.clipboardData?.items || [])].find((i) =>
+        i.type.startsWith("image/"),
+      );
+      if (!item) return;
+      const file = item.getAsFile();
+      if (file) void attachFile(file);
+    }
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className={cn("space-y-4", className)}>
-      <div className="relative">
-        <Textarea
-          value={textareaValue}
-          onChange={(e) => {
-            if (mic.listening) mic.stop();
-            setQuestion(e.target.value);
-          }}
-          placeholder="What are you struggling to understand today? Type or tap the mic."
-          className="min-h-[140px] text-base pr-12"
-          aria-label="Your question"
-          dir={language === "ur" ? "rtl" : "ltr"}
-        />
-        <div className="absolute right-3 top-3">
-          <MicDictateButton
-            listening={mic.listening}
-            supported={mic.supported}
-            disabled={submitting || scanning}
-            onToggle={mic.toggle}
-          />
-        </div>
-        {mic.listening ? (
-          <p className="mt-2 text-xs text-red-600 flex items-center gap-2">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse" />
-            Listening… speak your full question. Tap the mic to stop.
-          </p>
-        ) : null}
-        {mic.error ? (
-          <p className="mt-2 text-xs text-amber-700" role="status">
-            {mic.error}
-          </p>
-        ) : null}
-      </div>
-
-      {imagePreview ? (
-        <div className="relative rounded-2xl border border-border bg-surface p-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={imagePreview}
-            alt="Attached question"
-            className="max-h-48 w-full rounded-xl object-contain"
-          />
-          <div className="mt-3 flex gap-2">
-            <Button type="button" variant="secondary" size="sm" onClick={clearImage}>
-              <RefreshCw className="h-4 w-4" aria-hidden />
-              Remove
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setCameraOpen(true)}
-            >
-              Retake
-            </Button>
-          </div>
-        </div>
-      ) : null}
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setCameraOpen(true)}
-          aria-label="Open camera"
-        >
-          <Camera className="h-4 w-4" aria-hidden />
-          Camera
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => fileRef.current?.click()}
-          aria-label="Upload image"
-        >
-          <FileUp className="h-4 w-4" aria-hidden />
-          Upload
-        </Button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="sr-only"
-          onChange={handleFile}
-        />
-
-        {VIDEO_ENABLED ? (
-          <div
-            className="ml-auto flex rounded-xl border border-border p-0.5 bg-background"
-            role="group"
-            aria-label="Explanation mode"
-          >
-            <button
-              type="button"
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-sm font-medium",
-                mode === "written" && "bg-surface shadow-sm text-foreground",
-              )}
-              onClick={() => setMode("written")}
-            >
-              Written <span className="text-foreground-muted">(Free)</span>
-            </button>
-            <button
-              type="button"
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-sm font-medium",
-                mode === "video" && "bg-surface shadow-sm text-foreground",
-              )}
-              onClick={() => setMode("video")}
-            >
-              Visual ({config.credits.videoCost} credits)
-            </button>
-          </div>
-        ) : (
-          <p className="ml-auto text-xs text-foreground-muted">
-            Written explanations (free)
-          </p>
+      <div
+        ref={dropRef}
+        onDragOver={(e) => {
+          e.preventDefault();
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const file = e.dataTransfer.files?.[0];
+          if (file) void attachFile(file);
+        }}
+        className={cn(
+          hero &&
+            "rounded-[var(--radius-card)] border border-border bg-surface p-4 sm:p-5 shadow-[var(--shadow-card)]",
         )}
-      </div>
+      >
+        <div className="relative">
+          <Textarea
+            value={textareaValue}
+            onChange={(e) => {
+              if (mic.listening) mic.stop();
+              setQuestion(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                if (!submitting && !scanning) void handleSubmit();
+              }
+            }}
+            placeholder="Ask anything or snap your homework…"
+            className={cn(
+              "text-base pr-12 border-0 shadow-none focus-visible:ring-0 bg-transparent",
+              hero ? "min-h-[120px] sm:min-h-[140px]" : "min-h-[120px]",
+            )}
+            aria-label="Your question"
+            dir={language === "ur" ? "rtl" : "ltr"}
+          />
+          <div className="absolute right-2 top-2">
+            <MicDictateButton
+              listening={mic.listening}
+              supported={mic.supported}
+              disabled={submitting || scanning}
+              onToggle={mic.toggle}
+            />
+          </div>
+        </div>
 
-      {error ? (
-        <p className="text-sm text-red-600" role="alert">
-          {error}
-        </p>
-      ) : null}
+        {imagePreview ? (
+          <div className="mt-3 relative rounded-[var(--radius-control)] border border-border bg-background p-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={imagePreview}
+              alt="Attached question"
+              className="max-h-40 w-full rounded-xl object-contain"
+            />
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={clearImage}>
+                <RefreshCw className="h-4 w-4" aria-hidden />
+                Remove
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleScanWorksheet()}
+                loading={scanning}
+                disabled={submitting}
+              >
+                <ScanLine className="h-4 w-4" aria-hidden />
+                Full worksheet
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={toggleLanguage}
-          aria-label={`Language ${language === "en" ? "English" : "Urdu"}`}
+        <div
+          className="mt-3 flex flex-wrap gap-1 rounded-[var(--radius-control)] border border-border bg-background p-1"
+          role="group"
+          aria-label="Mode"
         >
-          {language === "en" ? "EN" : "UR"}
-          <Badge variant="neutral" className="ml-1">
-            {language === "en" ? "English" : "اردو"}
-          </Badge>
-        </Button>
+          {(
+            [
+              ["guide", "🧭 Guide me"],
+              ["explain", "📖 Explain"],
+              ...(VIDEO_ENABLED
+                ? ([["video", `🎬 Visual (${config.credits.videoCost} cr)`]] as const)
+                : []),
+            ] as const
+          ).map(([id, label]) => {
+            const active =
+              id === "video" ? mode === "video" : teachMode === id && mode !== "video";
+            return (
+              <button
+                key={id}
+                type="button"
+                className={cn(
+                  "rounded-[10px] px-3 py-2 text-xs sm:text-sm font-medium flex-1 min-w-[30%]",
+                  active && "bg-surface shadow-sm text-foreground",
+                  !active && "text-foreground-muted hover:text-foreground",
+                )}
+                onClick={() => {
+                  if (id === "video") {
+                    setMode("video");
+                    setTeachMode("explain");
+                    return;
+                  }
+                  setMode("written");
+                  setTeachModeTouched(true);
+                  setTeachMode(id);
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
 
-        <div className="flex flex-wrap gap-2">
-          {imagePreview ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => void handleScanWorksheet()}
-              loading={scanning}
-              disabled={submitting}
-              aria-label="Scan whole worksheet"
-            >
-              <ScanLine className="h-4 w-4" aria-hidden />
-              Scan worksheet
-            </Button>
-          ) : null}
+        {assessBanner ? (
+          <div className="mt-3">
+            <InputAssessBanner
+              issues={assessBanner.issues}
+              extractedText={assessBanner.extractedText}
+              onRetake={() => {
+                setAssessBanner(null);
+                setCameraOpen(true);
+              }}
+              onProceed={() => {
+                setForceAssessProceed(true);
+                setAssessBanner(null);
+                void handleSubmit({ forceAssessProceed: true });
+              }}
+            />
+          </div>
+        ) : null}
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => fileRef.current?.click()}
+            aria-label="Upload or scan homework"
+          >
+            <FileUp className="h-4 w-4" aria-hidden />
+            Upload
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setCameraOpen(true)}
+            aria-label="Open camera"
+          >
+            <Camera className="h-4 w-4" aria-hidden />
+            Camera
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void attachFile(file);
+            }}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={toggleLanguage}
+            className="ml-auto"
+          >
+            {language === "en" ? "EN · English" : "UR · اردو"}
+          </Button>
           <Button
             type="button"
             onClick={() => void handleSubmit()}
@@ -426,68 +599,68 @@ export function QuestionComposer({
             aria-label="Send question"
           >
             <Send className="h-4 w-4" aria-hidden />
-            Send
+            Ask
           </Button>
         </div>
-      </div>
-      {imagePreview ? (
-        <p className="text-xs text-foreground-muted">
-          Whole page of questions? Use <strong>Scan worksheet</strong> to split
-          them and track each one. Use <strong>Send</strong> for a single
-          question photo.
+        <p className="mt-2 text-[11px] text-foreground-muted">
+          Enter to send · Shift+Enter for a new line · paste or drop screenshots
         </p>
+      </div>
+
+      {error ? (
+        <div
+          className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-danger-soft dark:border-transparent dark:text-danger"
+          role="alert"
+        >
+          <p>{error}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="mt-2"
+            onClick={() => void handleSubmit()}
+            disabled={submitting}
+          >
+            Retry
+          </Button>
+        </div>
       ) : null}
 
       {agentSteps ? (
-        <AgentProcessPanel
-          steps={agentSteps}
-          statusMessage={agentStatus}
-          error={error}
-          open
-        />
+        <div ref={previewRef}>
+          <AgentProcessPanel
+            steps={agentSteps}
+            statusMessage={agentStatus}
+            error={error}
+            open
+          />
+        </div>
       ) : null}
 
-      {preview ? (
-        <div
-          ref={previewRef}
-          className="rounded-2xl border border-border bg-surface p-5 space-y-4"
-          dir={language === "ur" ? "rtl" : "ltr"}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
+      {!inlineLesson && preview ? (
+        <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
+          <div className="flex justify-between gap-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-foreground-muted">
-                Live explanation
-              </p>
-              <h3 className="font-display text-lg font-semibold mt-1">
+              <h3 className="font-display text-lg font-semibold">
                 {preview.topic || preview.subject}
               </h3>
-              <p className="text-sm text-foreground-muted mt-1">
+              <p className="text-sm text-foreground-muted">
                 {preview.extractedQuestion}
               </p>
             </div>
             <Link
               href={`/lesson/${preview.lessonId}`}
-              className="text-sm font-medium text-primary hover:underline"
+              className="text-sm font-medium text-primary"
             >
-              Open full lesson
+              Open lesson
             </Link>
           </div>
-          {preview.sections.map((section) => (
+          {preview.sections.slice(0, 2).map((section) => (
             <div key={section.heading}>
-              <h4 className="font-display font-semibold mb-1">
-                {section.heading}
-              </h4>
+              <h4 className="font-semibold mb-1">{section.heading}</h4>
               <TeacherMarkdown content={section.body} />
             </div>
           ))}
-          {preview.finalAnswer ? (
-            <div className="rounded-xl bg-primary-soft border border-blue-100 px-4 py-3">
-              <p className="text-sm font-medium text-primary mb-1">
-                Final answers
-              </p>
-              <TeacherMarkdown content={preview.finalAnswer} />
-            </div>
-          ) : null}
         </div>
       ) : null}
 

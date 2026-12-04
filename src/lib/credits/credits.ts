@@ -21,6 +21,7 @@ type EnsureUserInput = {
   email: string;
   displayName?: string | null;
   photoURL?: string | null;
+  emailVerified?: boolean;
 };
 
 export async function ensureUserWithBonus(
@@ -67,9 +68,26 @@ export async function ensureUserWithBonus(
           : incomingName && !incomingName.includes("@")
             ? incomingName
             : existingName || incomingName || input.email.split("@")[0],
+        name:
+          data.name ||
+          (preferIncoming
+            ? incomingName
+            : existingName || incomingName || input.email.split("@")[0]),
         photoURL: input.photoURL ?? data.photoURL,
         updatedAt: nowIso,
       };
+      if (input.emailVerified === true && !data.emailVerified) {
+        updates.emailVerified = true;
+      }
+      if (data.onboardingComplete === undefined) {
+        updates.onboardingComplete = Boolean(
+          (data.profile as { onboardingCompleted?: boolean } | undefined)
+            ?.onboardingCompleted,
+        );
+      }
+      if (data.stage === undefined) {
+        updates.stage = null;
+      }
 
       if (!data.registrationBonusAwarded && Number(data.credits ?? 0) === 0) {
         updates.credits = REGISTRATION_BONUS;
@@ -129,15 +147,20 @@ export async function ensureUserWithBonus(
       });
     }
 
+    const displayName =
+      input.displayName || input.email.split("@")[0] || "Student";
     const created: UserProfile = {
       uid: input.uid,
       email: input.email,
-      displayName:
-        input.displayName || input.email.split("@")[0] || "Student",
+      name: displayName,
+      displayName,
       photoURL: input.photoURL ?? null,
       credits: REGISTRATION_BONUS,
       preferredLanguage: "en",
       learningLevel: "intermediate",
+      emailVerified: Boolean(input.emailVerified),
+      onboardingComplete: false,
+      stage: null,
       registrationBonusAwarded: true,
       creditPack1000Awarded: true,
       createdAt: nowIso,
@@ -227,6 +250,7 @@ export async function updateUserSettings(
 export async function saveLearnerProfile(
   uid: string,
   learner: import("@/lib/learner/types").LearnerProfile,
+  learning?: import("@/lib/learner/types").LearnerLearning,
 ): Promise<UserProfile> {
   const {
     preferredLanguageFromLearner,
@@ -237,21 +261,39 @@ export async function saveLearnerProfile(
     onboardingCompleted: true,
     updatedAt: now,
   };
+  const payload: Record<string, unknown> = {
+    profile,
+    onboardingComplete: true,
+    stage: profile.stage ?? null,
+    name: profile.nickname || profile.name || undefined,
+    displayName: profile.nickname || profile.name || undefined,
+    preferredLanguage: preferredLanguageFromLearner(profile),
+    learningLevel: profile.accessibility?.simplerWords
+      ? "beginner"
+      : "intermediate",
+    updatedAt: now,
+  };
+  if (learning) {
+    payload.learning = { ...learning, updatedAt: now };
+  }
+  await userRef(uid).set(payload, { merge: true });
+  const next = await getUserProfile(uid);
+  if (!next) throw new Error("Failed to save learner profile.");
+  return next;
+}
+
+export async function saveLearnerLearning(
+  uid: string,
+  learning: import("@/lib/learner/types").LearnerLearning,
+): Promise<void> {
+  const now = new Date().toISOString();
   await userRef(uid).set(
     {
-      profile,
-      displayName: profile.nickname || profile.name || undefined,
-      preferredLanguage: preferredLanguageFromLearner(profile),
-      learningLevel: profile.accessibility?.simplerWords
-        ? "beginner"
-        : "intermediate",
+      learning: { ...learning, updatedAt: now },
       updatedAt: now,
     },
     { merge: true },
   );
-  const next = await getUserProfile(uid);
-  if (!next) throw new Error("Failed to save learner profile.");
-  return next;
 }
 
 function chargeTxnId(generationId: string): string {

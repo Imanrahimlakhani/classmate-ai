@@ -41,18 +41,27 @@ export type VideoGenerationStatus =
   | "FAILED"
   | "REFUNDED";
 
-import type { LearnerProfile } from "@/lib/learner/types";
+import type { LearnerLearning, LearnerProfile } from "@/lib/learner/types";
 
 export interface UserProfile {
   uid: string;
   email?: string | null;
+  name?: string | null;
   displayName?: string | null;
   photoURL?: string | null;
   credits: number;
   preferredLanguage?: string;
   learningLevel?: string;
+  /** Email verified via OTP or Google. */
+  emailVerified?: boolean;
+  /** Alias used by auth UX; mirrors profile.onboardingCompleted when set. */
+  onboardingComplete?: boolean;
+  /** Learner stage for theming; null until onboarding. */
+  stage?: import("@/lib/learner/types").LearnerStage | null;
   /** Kid onboarding + personalization (users/{uid}.profile). */
   profile?: LearnerProfile | null;
+  /** Long-term learning memory (users/{uid}.learning). */
+  learning?: LearnerLearning | null;
   registrationBonusAwarded?: boolean;
   /** One-time bump to ≥1000 credits for existing accounts */
   creditPack1000Awarded?: boolean;

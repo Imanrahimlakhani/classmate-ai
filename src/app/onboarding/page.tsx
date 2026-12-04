@@ -6,7 +6,7 @@ import { Logo } from "@/components/brand/Logo";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { Spinner } from "@/components/ui/Spinner";
+import { AuthLoadingSkeleton } from "@/components/auth/AuthLoadingSkeleton";
 
 function OnboardingInner() {
   const { user, profile } = useAuth();
@@ -14,9 +14,9 @@ function OnboardingInner() {
   const reopen = params.get("edit") === "1";
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_10%_0%,#e0f2fe,transparent_40%),radial-gradient(circle_at_90%_10%,#fef3c7,transparent_35%),var(--background)]">
+    <div className="min-h-screen brand-atmosphere">
       <header className="px-4 py-4 flex justify-center">
-        <Logo href="/dashboard" size="sm" />
+        <Logo href="/app" size="sm" />
       </header>
       <OnboardingFlow
         initialName={
@@ -34,13 +34,7 @@ function OnboardingInner() {
 export default function OnboardingPage() {
   return (
     <AuthGate allowIncompleteProfile>
-      <Suspense
-        fallback={
-          <div className="flex min-h-[50vh] items-center justify-center">
-            <Spinner label="Loading onboarding" />
-          </div>
-        }
-      >
+      <Suspense fallback={<AuthLoadingSkeleton label="Loading onboarding" />}>
         <OnboardingInner />
       </Suspense>
     </AuthGate>

@@ -1,26 +1,27 @@
 import { cn } from "@/lib/utils";
-import type { HTMLAttributes } from "react";
 
 const variants = {
-  default: "bg-primary-soft text-primary border border-blue-100",
-  neutral: "bg-background text-foreground-muted border border-border",
-  success: "bg-emerald-50 text-emerald-800 border border-emerald-100",
-  warning: "bg-amber-50 text-amber-900 border border-amber-100",
+  default: "bg-primary-soft text-primary border-transparent",
+  neutral: "bg-background text-foreground-muted border-border",
+  success: "bg-success-soft text-success border-transparent",
+  warning: "bg-warning-soft text-amber-900 dark:text-warning border-transparent",
+  info: "bg-info-soft text-sky-800 dark:text-info border-transparent",
+  accent: "bg-accent-soft text-orange-800 dark:text-accent border-transparent",
+  verified:
+    "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-success-soft dark:text-success dark:border-transparent",
 };
-
-export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
-  variant?: keyof typeof variants;
-}
 
 export function Badge({
   className,
   variant = "default",
   ...props
-}: BadgeProps) {
+}: React.HTMLAttributes<HTMLSpanElement> & {
+  variant?: keyof typeof variants;
+}) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1 rounded-[var(--radius-chip)] border px-2.5 py-1 text-xs font-medium",
         variants[variant],
         className,
       )}

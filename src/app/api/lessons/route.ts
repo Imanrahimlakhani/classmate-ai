@@ -6,8 +6,17 @@ import { runTeachingAgent } from "@/lib/gemini/agent";
 import { rateLimit } from "@/lib/rate-limit";
 import { ALLOWED_IMAGE_MIME, MAX_IMAGE_BYTES } from "@/lib/config";
 import { getUserProfile } from "@/lib/credits/credits";
-import { buildLearnerContext } from "@/lib/learner/context";
+import { buildLearnerContext, getLearnerProfile } from "@/lib/learner/context";
+import { inferTeachingMode } from "@/lib/agents/classify";
+import {
+  emptyGuideState,
+  guidePlanToLessonFields,
+  solveGuide,
+} from "@/lib/agents/solveGuide";
+import { normalizeLessonContent } from "@/lib/schemas/lesson";
+import { buildLessonListMeta, lessonShellFields } from "@/lib/lessons/meta";
 import type { ExplanationMode, InputType, PreferredLanguage } from "@/lib/types";
+import type { TeachingMode } from "@/lib/learner/types";
 
 
 function detectMime(buffer: Buffer, declared?: string | null): string | null {
@@ -45,11 +54,33 @@ export async function GET(request: Request) {
       .get();
 
     const lessons = snap.docs
-      .map((doc) => doc.data())
+      .map((doc) => {
+        const data = doc.data();
+        const meta = buildLessonListMeta(data);
+        return {
+          lessonId: data.lessonId || doc.id,
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+          originalQuestion: data.originalQuestion || data.extractedQuestion || "",
+          subject: meta.subject,
+          topic: meta.topic || data.topic || "",
+          difficulty: data.difficulty || "",
+          language: data.language,
+          title: meta.title,
+          summary: meta.summary,
+          status: meta.status,
+          masteryScore: meta.masteryScore,
+          verified: meta.verified,
+          mode: meta.mode,
+          thumbnail: meta.thumbnail,
+          saved: meta.saved,
+          uid: meta.uid,
+        };
+      })
       .sort((a, b) =>
         String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")),
       )
-      .slice(0, 30);
+      .slice(0, 60);
     return NextResponse.json({ lessons });
   } catch (error) {
     if (error instanceof AuthError) {
@@ -78,6 +109,7 @@ export async function POST(request: Request) {
     let explanationMode: ExplanationMode = "written";
     let imageBase64: string | undefined;
     let mimeType: string | undefined;
+    let requestedMode: TeachingMode | undefined;
 
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -87,6 +119,10 @@ export async function POST(request: Request) {
       explanationMode =
         (String(form.get("explanationMode") || "written") as ExplanationMode) ||
         "written";
+      const modeField = String(form.get("mode") || "");
+      if (modeField === "guide" || modeField === "explain") {
+        requestedMode = modeField;
+      }
       const file = form.get("image");
       if (file && typeof file !== "string") {
         const bytes = Buffer.from(await file.arrayBuffer());
@@ -115,11 +151,13 @@ export async function POST(request: Request) {
         explanationMode?: ExplanationMode;
         imageBase64?: string;
         mimeType?: string;
+        mode?: TeachingMode;
       };
       question = body.question || "";
       language = body.language || "en";
       inputType = body.inputType || "TEXT";
       explanationMode = body.explanationMode || "written";
+      requestedMode = body.mode;
       if (body.imageBase64) {
         const bytes = Buffer.from(body.imageBase64, "base64");
         if (bytes.length > MAX_IMAGE_BYTES) {
@@ -148,7 +186,60 @@ export async function POST(request: Request) {
       );
     }
 
-    const profile = await getUserProfile(token.uid);
+    const [profile, learner] = await Promise.all([
+      getUserProfile(token.uid),
+      getLearnerProfile(token.uid),
+    ]);
+    const learnerContext = buildLearnerContext(
+      learner.profile || profile?.profile,
+      learner.learning || profile?.learning,
+    );
+    const mode: TeachingMode =
+      requestedMode === "guide" || requestedMode === "explain"
+        ? requestedMode
+        : inferTeachingMode(question, inputType);
+
+    const lessonId = randomUUID();
+    const now = new Date().toISOString();
+
+    if (mode === "guide") {
+      const { plan, verificationReport } = await solveGuide({
+        question: question.trim(),
+        imageBase64,
+        mimeType,
+        language,
+        inputType,
+        learnerContext,
+      });
+      const fields = guidePlanToLessonFields(plan, {
+        question: question.trim(),
+        inputType,
+        language,
+      });
+      const lesson = normalizeLessonContent({
+        ...fields,
+        verificationReport,
+      });
+      const document = {
+        lessonId,
+        ...lesson,
+        guideSteps: plan.steps,
+        guideState: emptyGuideState(plan.steps),
+        verificationReport,
+        ...lessonShellFields({
+          uid: token.uid,
+          lesson,
+          mode: "guide",
+          explanationMode,
+          now,
+        }),
+        createdAt: now,
+        clarificationNeeded: false,
+      };
+      await getAdminDb().collection("lessons").doc(lessonId).set(document);
+      return NextResponse.json({ lesson: document });
+    }
+
     const lesson = await runTeachingAgent({
       question: question.trim(),
       imageBase64,
@@ -157,17 +248,21 @@ export async function POST(request: Request) {
       inputType,
       explanationMode,
       learningLevel: profile?.learningLevel,
-      learnerContext: buildLearnerContext(profile?.profile),
+      learnerContext,
+      mode: "explain",
     });
 
-    const lessonId = randomUUID();
-    const now = new Date().toISOString();
     const document = {
       lessonId,
-      userId: token.uid,
       ...lesson,
+      ...lessonShellFields({
+        uid: token.uid,
+        lesson,
+        mode: "explain",
+        explanationMode,
+        now,
+      }),
       createdAt: now,
-      updatedAt: now,
       clarificationNeeded: lesson.verificationStatus === "NEEDS_CLARIFICATION",
     };
 

@@ -1,29 +1,24 @@
 import type { Metadata } from "next";
 import {
-  DM_Sans,
+  Caveat,
   Noto_Nastaliq_Urdu,
-  Patrick_Hand,
-  Source_Serif_4,
+  Plus_Jakarta_Sans,
 } from "next/font/google";
 import { AuthProvider } from "@/components/providers/AuthProvider";
+import { StageProvider } from "@/components/providers/StageProvider";
+import { Toaster } from "@/components/ui/Toaster";
 import "./globals.css";
 
-const dmSans = DM_Sans({
-  variable: "--font-dm-sans",
+const jakarta = Plus_Jakarta_Sans({
+  variable: "--font-jakarta",
   subsets: ["latin"],
   display: "swap",
 });
 
-const sourceSerif = Source_Serif_4({
-  variable: "--font-source-serif",
-  subsets: ["latin"],
-  display: "swap",
-});
-
-const patrickHand = Patrick_Hand({
+const caveat = Caveat({
   variable: "--font-hand",
   subsets: ["latin"],
-  weight: "400",
+  weight: ["400", "600"],
   display: "swap",
 });
 
@@ -35,9 +30,21 @@ const notoNastaliq = Noto_Nastaliq_Urdu({
 });
 
 export const metadata: Metadata = {
-  title: "ClassMate AI — Your personal AI teacher",
+  title: {
+    default: "ClassMate AI — Explains until you understand",
+    template: "%s · ClassMate AI",
+  },
   description:
-    "Ask questions by typing, camera, or upload. Get step-by-step written explanations or animated visual lessons.",
+    "The AI teacher that explains until you understand — in English or اردو. Snap homework, get verified steps, Guide or Visual lessons with Miss Ayesha.",
+  openGraph: {
+    title: "ClassMate AI — Explains until you understand",
+    description:
+      "Verified answers, adapts from Class 1 to university, English + Urdu, voice & accessibility.",
+    type: "website",
+  },
+  icons: {
+    icon: "/favicon.ico",
+  },
 };
 
 export default function RootLayout({
@@ -48,10 +55,17 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${dmSans.variable} ${sourceSerif.variable} ${patrickHand.variable} ${notoNastaliq.variable} h-full antialiased`}
+      data-stage="secondary"
+      className={`${jakarta.variable} ${caveat.variable} ${notoNastaliq.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <StageProvider>
+            {children}
+            <Toaster />
+          </StageProvider>
+        </AuthProvider>
       </body>
     </html>
   );

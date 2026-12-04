@@ -5,9 +5,20 @@ import { runTeachingAgent } from "@/lib/gemini/agent";
 import { rateLimit } from "@/lib/rate-limit";
 import { ALLOWED_IMAGE_MIME, MAX_IMAGE_BYTES } from "@/lib/config";
 import { getUserProfile } from "@/lib/credits/credits";
-import { buildLearnerContext } from "@/lib/learner/context";
+import { buildLearnerContext, getLearnerProfile } from "@/lib/learner/context";
+import { inferTeachingMode } from "@/lib/agents/classify";
+import { assessInput } from "@/lib/agents/assessInput";
+import { factCheck } from "@/lib/agents/factCheck";
+import {
+  emptyGuideState,
+  guidePlanToLessonFields,
+  solveGuide,
+} from "@/lib/agents/solveGuide";
+import { normalizeLessonContent } from "@/lib/schemas/lesson";
+import { lessonShellFields } from "@/lib/lessons/meta";
 import type { AgentProgressEvent } from "@/lib/agent/progress";
 import type { ExplanationMode, InputType, PreferredLanguage } from "@/lib/types";
+import type { TeachingMode } from "@/lib/learner/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,6 +93,8 @@ export async function POST(request: Request) {
     explanationMode?: ExplanationMode;
     imageBase64?: string;
     mimeType?: string;
+    mode?: TeachingMode;
+    forceAssessProceed?: boolean;
   };
 
   let question = body.question || "";
@@ -118,6 +131,14 @@ export async function POST(request: Request) {
     );
   }
 
+  // Visual lessons need a full explain-mode write-up for scene planning.
+  const mode: TeachingMode =
+    explanationMode === "video"
+      ? "explain"
+      : body.mode === "guide" || body.mode === "explain"
+        ? body.mode
+        : inferTeachingMode(question, inputType);
+
   const stream = new ReadableStream({
     async start(controller) {
       const send = (event: AgentProgressEvent) => {
@@ -127,7 +148,107 @@ export async function POST(request: Request) {
       };
 
       try {
-        const profile = await getUserProfile(token.uid);
+        send({
+          type: "status",
+          message:
+            mode === "guide"
+              ? "Guide mode — we'll solve this step by step…"
+              : "Explain mode — preparing a clear lesson…",
+        });
+
+        const [user, learner] = await Promise.all([
+          getUserProfile(token.uid),
+          getLearnerProfile(token.uid),
+        ]);
+        const learnerContext = buildLearnerContext(
+          learner.profile || user?.profile,
+          learner.learning || user?.learning,
+        );
+
+        if (imageBase64 && mimeType && !body.forceAssessProceed) {
+          send({
+            type: "status",
+            message: "Checking if the photo is readable…",
+          });
+          const assessment = await assessInput({
+            imageBase64,
+            mimeType,
+            caption: question,
+          });
+          if (!assessment.readable || assessment.confidence < 0.45) {
+            send({
+              type: "input_assess",
+              assessment,
+            } as AgentProgressEvent);
+            return;
+          }
+          if (assessment.extractedText && !question.trim()) {
+            question = assessment.extractedText;
+          }
+        }
+
+        if (mode === "guide") {
+          const { plan, verificationReport } = await solveGuide({
+            question: question.trim(),
+            imageBase64,
+            mimeType,
+            language,
+            inputType,
+            learnerContext,
+            onProgress: (event) => send(event),
+          });
+
+          const fields = guidePlanToLessonFields(plan, {
+            question: question.trim(),
+            inputType,
+            language,
+          });
+          const lesson = normalizeLessonContent({
+            ...fields,
+            verificationReport,
+          });
+          const guideState = emptyGuideState(plan.steps);
+          const lessonId = randomUUID();
+          const now = new Date().toISOString();
+          const document = stripUndefined({
+            lessonId,
+            ...lesson,
+            guideSteps: plan.steps,
+            guideState,
+            verificationReport,
+            ...lessonShellFields({
+              uid: token.uid,
+              lesson,
+              mode: "guide",
+              explanationMode,
+              now,
+            }),
+            createdAt: now,
+            clarificationNeeded: false,
+          });
+          await getAdminDb().collection("lessons").doc(lessonId).set(document);
+
+          send({
+            type: "lesson",
+            lessonId,
+            preview: {
+              subject: lesson.subject,
+              topic: lesson.topic,
+              extractedQuestion: lesson.extractedQuestion,
+              sections: (lesson.sections || []).slice(0, 2).map((s) => ({
+                heading: s.heading,
+                body: s.body,
+              })),
+              finalAnswer: "(unlocks after guided steps)",
+              mode: "guide",
+              intro: plan.intro,
+            },
+          } as AgentProgressEvent);
+          send({ type: "complete", lessonId });
+          return;
+        }
+
+        // Explain mode
         const lesson = await runTeachingAgent({
           question: question.trim(),
           imageBase64,
@@ -135,19 +256,72 @@ export async function POST(request: Request) {
           language,
           inputType,
           explanationMode,
-          learningLevel: profile?.learningLevel,
-          learnerContext: buildLearnerContext(profile?.profile),
+          learningLevel: user?.learningLevel,
+          learnerContext,
+          mode: "explain",
           onProgress: (event) => send(event),
         });
 
         const lessonId = randomUUID();
         const now = new Date().toISOString();
+
+        // Stream lesson ASAP; fact-check async before final write when possible.
+        send({
+          type: "status",
+          message: "Checking key facts…",
+        });
+
+        let factCheckResult;
+        try {
+          const lessonText = [
+            lesson.explanationIntroduction,
+            ...(lesson.sections || []).map((s) => `${s.heading}\n${s.body}`),
+            lesson.finalAnswer,
+          ]
+            .filter(Boolean)
+            .join("\n\n");
+          factCheckResult = await factCheck(lessonText);
+        } catch (err) {
+          console.warn("factCheck failed", err);
+          factCheckResult = { claims: [] };
+        }
+
+        const verificationReport = {
+          items: [
+            {
+              label: "Lesson structured",
+              ok: Boolean(lesson.sections?.length),
+            },
+            {
+              label: "Answer status",
+              ok:
+                lesson.verificationStatus === "VERIFIED" ||
+                lesson.verificationStatus === "PARTIALLY_VERIFIED",
+            },
+            {
+              label: "Fact check",
+              ok:
+                !factCheckResult.claims.length ||
+                factCheckResult.claims.every((c) => c.ok),
+            },
+          ],
+          summary: lesson.verificationStatus,
+        };
+
         const document = stripUndefined({
           lessonId,
-          userId: token.uid,
           ...lesson,
+          keyIdeas: lesson.keyIdeas || [],
+          factCheck: factCheckResult,
+          verificationReport,
+          ...lessonShellFields({
+            uid: token.uid,
+            lesson,
+            mode: "explain",
+            explanationMode,
+            now,
+          }),
           createdAt: now,
-          updatedAt: now,
           clarificationNeeded:
             lesson.verificationStatus === "NEEDS_CLARIFICATION",
         });
@@ -164,8 +338,10 @@ export async function POST(request: Request) {
               body: s.body,
             })),
             finalAnswer: lesson.finalAnswer,
+            mode: "explain",
+            keyIdeas: lesson.keyIdeas,
           },
-        });
+        } as AgentProgressEvent);
         send({ type: "complete", lessonId });
       } catch (error) {
         console.error("stream lesson failed", error);
@@ -175,7 +351,9 @@ export async function POST(request: Request) {
             : "Failed to generate lesson. Please try again.";
         const friendly = /resource.?exhausted|429/i.test(message)
           ? "Gemini is busy right now. Wait a few seconds and try again."
-          : message;
+          : /invalid_type|expected.+received|\[\s*\{\s*"code"/i.test(message)
+            ? "I had trouble structuring that answer. Tap Retry, or switch to Explain mode."
+            : message;
         send({ type: "error", message: friendly });
       } finally {
         controller.close();

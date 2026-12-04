@@ -5,14 +5,17 @@ import {
   normalizeLessonContent,
   type LessonContent,
 } from "@/lib/schemas/lesson";
-import { MAX_TOOL_ITERATIONS } from "@/lib/config";
+import { MAX_TOOL_ITERATIONS, TEACHER_PERSONA_NAME } from "@/lib/config";
+import { TEACHER_PERSONA } from "@/lib/agents/prompts";
 import type { ExplanationMode, InputType, PreferredLanguage } from "@/lib/types";
 import {
   summarizeToolUse,
   type AgentProgressHandler,
 } from "@/lib/agent/progress";
 
-export const SYSTEM_INSTRUCTION = `You are ClassMate AI — a warm, patient school teacher sitting next to a student.
+export const SYSTEM_INSTRUCTION = `${TEACHER_PERSONA}
+
+You teach as ${TEACHER_PERSONA_NAME} inside ClassMate AI — sitting next to a student.
 When a LEARNER PROFILE block is provided, follow it for nickname, level, language/script, learning style, interests, and accessibility.
 
 Speak like a real teacher, not a textbook and not a chatbot.
@@ -51,6 +54,8 @@ MARKDOWN IN SECTION BODIES
 - Use plain calculations in text when that is clearer for school maths.
 - Use $...$ or $$...$$ only when real math notation helps.
 - Never put literal \\n sequences in answers. Use real newlines in JSON strings.
+- NEVER use HTML tags (<br>, <br/>, <p>, <div>, <table>, etc.). Use Markdown only (blank lines, lists, **bold**, tables with |).
+- For line breaks use real newlines or a blank line between paragraphs — never "<br>".
 
 TOOLS
 - Read images yourself. Do not call a tool just to OCR.
@@ -67,6 +72,7 @@ ADAPTIVE TEACHING
 - checkQuestion.expectedAnswer is for grading only (short canonical answer).
 - checkQuestion.conceptFocus names the idea being tested (e.g. "subtract same value from both sides").
 - Also set practiceQuestion to the same prompt text for backwards compatibility.
+- Always include keyIdeas: 2–5 short bullet strings capturing the ideas a student should be able to teach back.
 
 VISUAL ANSWERS (written lessons)
 - Always include at least one visualAid when a diagram helps (most maths / science / geometry / time / fractions / equations).
@@ -189,6 +195,8 @@ const lessonResponseSchema = {
         required: ["type", "title", "narration", "visualText"],
       },
     },
+    keyIdeas: { type: Type.ARRAY, items: { type: Type.STRING } },
+    mode: { type: Type.STRING },
   },
   required: [
     "originalQuestion",
@@ -213,6 +221,7 @@ const lessonResponseSchema = {
     "visualAids",
     "videoScript",
     "videoScenes",
+    "keyIdeas",
   ],
 };
 
@@ -291,6 +300,7 @@ export async function runTeachingAgent(input: {
   explanationMode: ExplanationMode;
   learningLevel?: string;
   learnerContext?: string;
+  mode?: "guide" | "explain";
   onProgress?: AgentProgressHandler;
 }): Promise<LessonContent> {
   const ai = getGenAI();
@@ -358,6 +368,8 @@ Write like a friendly school teacher:
 - practiceQuestion should match checkQuestion.prompt
 - Always include visualAids (1–3) with Mermaid or simple SVG so the written lesson has diagrams, not only text
 - Prefer short, valid Mermaid (flowchart TD) diagrams that render quickly
+- Always include keyIdeas: 2–5 short strings the student should be able to teach back
+- mode should be "${input.mode || "explain"}"
 
 Then return ONLY the structured lesson JSON.`,
   });
@@ -546,14 +558,29 @@ Then return ONLY the structured lesson JSON.`,
   const attemptParse = async (raw: string, allowRetry: boolean) => {
     try {
       const parsed = cleanLessonStrings(parseLessonJson(raw));
+      const parsedObj = parsed as {
+        extractedQuestion?: string;
+        keyIdeas?: string[];
+        conceptsRequired?: string[];
+        topic?: string;
+      };
+      const keyIdeas =
+        Array.isArray(parsedObj.keyIdeas) && parsedObj.keyIdeas.length >= 2
+          ? parsedObj.keyIdeas
+          : [
+              ...(parsedObj.conceptsRequired || []).slice(0, 3),
+              parsedObj.topic || "core idea",
+            ].filter(Boolean);
       const withDefaults = {
         ...(parsed as object),
         originalQuestion:
           input.question ||
-          (parsed as { extractedQuestion?: string }).extractedQuestion ||
+          parsedObj.extractedQuestion ||
           "(from image)",
         inputType: input.inputType,
         language: input.language,
+        mode: input.mode || "explain",
+        keyIdeas,
       };
       return normalizeLessonContent(withDefaults);
     } catch (error) {

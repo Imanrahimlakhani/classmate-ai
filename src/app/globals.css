@@ -1,37 +1,141 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+/* =========================================================
+   ClassMate AI design tokens
+   ========================================================= */
+
 :root {
-  --background: #fafbfc;
+  /* Brand */
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: color-mix(in srgb, #4f46e5 12%, white);
+  --accent: #ff7a59;
+  --accent-soft: color-mix(in srgb, #ff7a59 14%, white);
+  --success: #16a34a;
+  --success-soft: #dcfce7;
+  --warning: #f59e0b;
+  --warning-soft: #fef3c7;
+  --info: #0ea5e9;
+  --info-soft: #e0f2fe;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+
+  /* Neutrals */
+  --background: #f8fafc;
   --surface: #ffffff;
+  --surface-elevated: #ffffff;
   --foreground: #0f172a;
-  --foreground-muted: #334155;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --primary-soft: #eff6ff;
+  --foreground-muted: #475569;
   --border: #e2e8f0;
   --border-strong: #cbd5e1;
-  --ring: #2563eb;
-  --shadow-soft: 0 1px 3px 0 rgb(15 23 42 / 0.06),
-    0 4px 16px -2px rgb(15 23 42 / 0.08);
-  --shadow-card: 0 2px 8px -2px rgb(15 23 42 / 0.08),
-    0 12px 32px -8px rgb(15 23 42 / 0.1);
-  --radius-card: 1rem;
-  --transition: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --ring: #4f46e5;
+
+  /* Effects */
+  --shadow-soft: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px -4px rgb(15 23 42 / 0.08);
+  --shadow-card: 0 2px 8px -2px rgb(15 23 42 / 0.06), 0 12px 28px -10px rgb(15 23 42 / 0.12);
+  --shadow-glow: 0 8px 24px -8px color-mix(in srgb, var(--primary) 45%, transparent);
+  --radius-card: 16px;
+  --radius-control: 12px;
+  --radius-chip: 9999px;
+  --transition: 200ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Type scale */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --text-3xl: 3rem;
+
+  /* Stage defaults (secondary-like) */
+  --stage-radius-boost: 0px;
+  --stage-emoji-scale: 0.9;
+  --stage-mascot-opacity: 0.85;
+  --stage-accent-intensity: 0.9;
+}
+
+.dark {
+  --primary: #818cf8;
+  --primary-hover: #a5b4fc;
+  --primary-soft: color-mix(in srgb, #818cf8 18%, #0b1020);
+  --accent: #ff8f73;
+  --accent-soft: color-mix(in srgb, #ff7a59 20%, #0b1020);
+  --success: #22c55e;
+  --success-soft: color-mix(in srgb, #16a34a 22%, #0b1020);
+  --warning: #fbbf24;
+  --warning-soft: color-mix(in srgb, #f59e0b 22%, #0b1020);
+  --info: #38bdf8;
+  --info-soft: color-mix(in srgb, #0ea5e9 22%, #0b1020);
+  --danger: #f87171;
+  --danger-soft: color-mix(in srgb, #dc2626 22%, #0b1020);
+
+  --background: #0b1020;
+  --surface: #121a2e;
+  --surface-elevated: #182238;
+  --foreground: #f1f5f9;
+  --foreground-muted: #94a3b8;
+  --border: #243049;
+  --border-strong: #334155;
+  --ring: #818cf8;
+
+  --shadow-soft: 0 1px 2px rgb(0 0 0 / 0.35), 0 8px 24px -8px rgb(0 0 0 / 0.45);
+  --shadow-card: 0 4px 16px -4px rgb(0 0 0 / 0.5);
+  --shadow-glow: 0 10px 28px -10px color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+/* Learner stage theming */
+html[data-stage="school"] {
+  --stage-radius-boost: 4px;
+  --stage-emoji-scale: 1.15;
+  --stage-mascot-opacity: 1;
+  --stage-accent-intensity: 1.1;
+  --primary-soft: color-mix(in srgb, var(--primary) 16%, var(--background));
+  --accent-soft: color-mix(in srgb, var(--accent) 18%, var(--background));
+}
+
+html[data-stage="secondary"],
+html[data-stage="university"],
+html[data-stage="self_learner"] {
+  --stage-radius-boost: 0px;
+  --stage-emoji-scale: 0.85;
+  --stage-mascot-opacity: 0.55;
+  --stage-accent-intensity: 0.85;
+}
+
+html[data-stage="university"],
+html[data-stage="self_learner"] {
+  --stage-mascot-opacity: 0.35;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
   --color-foreground: var(--foreground);
   --color-foreground-muted: var(--foreground-muted);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-soft: var(--primary-soft);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
-  --font-sans: var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-source-serif), ui-serif, Georgia, serif;
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-hand: var(--font-hand), "Patrick Hand", cursive;
+  --font-urdu: var(--font-urdu), "Noto Nastaliq Urdu", serif;
+  --radius-card: var(--radius-card);
+  --radius-control: var(--radius-control);
 }
 
 *,
@@ -48,34 +152,40 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
 .font-display {
   font-family: var(--font-display);
+  letter-spacing: -0.02em;
 }
 
-/* Focus rings for keyboard users */
+.font-hand {
+  font-family: var(--font-hand);
+}
+
+.font-urdu {
+  font-family: var(--font-urdu);
+  line-height: 2;
+}
+
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 
-/* RTL / Urdu script */
 [dir="rtl"] {
-  font-family: var(--font-urdu), "Noto Nastaliq Urdu", var(--font-sans);
+  font-family: var(--font-urdu), var(--font-sans);
+  line-height: 2;
 }
 
 [dir="rtl"] .rtl\:flip {
   transform: scaleX(-1);
 }
 
-[dir="rtl"] .rtl\:text-right {
-  text-align: right;
-}
-
-/* KaTeX overrides — match light UI */
 .katex {
   font-size: 1.05em;
   color: var(--foreground);
@@ -85,11 +195,10 @@ body {
   margin: 1rem 0;
   padding: 0.75rem 1rem;
   background: var(--primary-soft);
-  border-radius: 0.75rem;
+  border-radius: calc(var(--radius-control) + var(--stage-radius-boost));
   overflow-x: auto;
 }
 
-/* Smooth transitions on interactive elements */
 button,
 a,
 input,
@@ -97,7 +206,7 @@ textarea,
 select {
   transition: color var(--transition), background-color var(--transition),
     border-color var(--transition), box-shadow var(--transition),
-    opacity var(--transition);
+    opacity var(--transition), transform var(--transition);
 }
 
 .card-shadow {
@@ -106,4 +215,79 @@ select {
 
 .surface-shadow {
   box-shadow: var(--shadow-soft);
+}
+
+.glow-primary {
+  box-shadow: var(--shadow-glow);
+}
+
+/* Hero / onboarding atmosphere */
+.brand-atmosphere {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.brand-atmosphere::before {
+  content: "";
+  position: absolute;
+  inset: -20% -10% auto;
+  height: 70%;
+  background:
+    radial-gradient(ellipse 50% 60% at 20% 40%, color-mix(in srgb, #4f46e5 22%, transparent), transparent 70%),
+    radial-gradient(ellipse 45% 55% at 80% 30%, color-mix(in srgb, #7c3aed 16%, transparent), transparent 70%),
+    radial-gradient(ellipse 40% 50% at 55% 80%, color-mix(in srgb, #ff7a59 14%, transparent), transparent 70%);
+  filter: blur(28px);
+  opacity: 0.9;
+  z-index: -2;
+  pointer-events: none;
+}
+
+.brand-atmosphere::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.05'/%3E%3C/svg%3E");
+  opacity: 0.35;
+  z-index: -1;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.dark .brand-atmosphere::after {
+  mix-blend-mode: soft-light;
+  opacity: 0.25;
+}
+
+.stage-emoji {
+  display: inline-block;
+  transform: scale(var(--stage-emoji-scale));
+}
+
+.mascot-slot {
+  opacity: var(--stage-mascot-opacity);
+  transition: opacity var(--transition);
+}
+
+html[data-dyslexia="1"] body {
+  letter-spacing: 0.02em;
+  word-spacing: 0.04em;
+  line-height: 1.65;
+}
+
+html[data-contrast="high"] {
+  --border: #94a3b8;
+  --foreground-muted: #334155;
+  --background: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

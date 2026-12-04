@@ -9,7 +9,7 @@ import {
   getUserCredits,
   getUserProfile,
 } from "@/lib/credits/credits";
-import { buildLearnerContext } from "@/lib/learner/context";
+import { buildLearnerContext, getLearnerProfile } from "@/lib/learner/context";
 import type { PreferredLanguage } from "@/lib/types";
 
 /** Long teaching agent runs — keep the route alive for production hosts. */
@@ -91,14 +91,21 @@ Answer clearly as a friendly teacher.
 Follow-up question from the student:
 ${body.question.trim()}`;
 
-    const profile = await getUserProfile(token.uid);
+    const [profile, learner] = await Promise.all([
+      getUserProfile(token.uid),
+      getLearnerProfile(token.uid),
+    ]);
     const lesson = await runTeachingAgent({
       question: composed,
       language: body.language || (parent.language as PreferredLanguage) || "en",
       inputType: "TEXT",
       explanationMode,
       learningLevel: profile?.learningLevel,
-      learnerContext: buildLearnerContext(profile?.profile),
+      learnerContext: buildLearnerContext(
+        learner.profile || profile?.profile,
+        learner.learning || profile?.learning,
+      ),
+      mode: "explain",
     });
 
     const lessonId = randomUUID();

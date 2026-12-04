@@ -5,7 +5,7 @@ import { getAdminDb } from "@/lib/firebase/admin";
 import { runTeachingAgent } from "@/lib/gemini/agent";
 import { rateLimit } from "@/lib/rate-limit";
 import { getUserProfile } from "@/lib/credits/credits";
-import { buildLearnerContext } from "@/lib/learner/context";
+import { buildLearnerContext, getLearnerProfile } from "@/lib/learner/context";
 import type { PreferredLanguage } from "@/lib/types";
 import type { WorksheetQuestion } from "@/lib/schemas/worksheet";
 
@@ -97,6 +97,7 @@ export async function POST(
       { merge: true },
     );
 
+    const learner = await getLearnerProfile(token.uid);
     const lesson = await runTeachingAgent({
       question: `Worksheet: ${worksheet.title || "Homework"}
 Subject hint: ${worksheet.subject || "General"}
@@ -106,7 +107,11 @@ ${question.prompt}`,
       inputType: "UPLOAD",
       explanationMode: body.explanationMode === "video" ? "video" : "written",
       learningLevel: profile?.learningLevel,
-      learnerContext: buildLearnerContext(profile?.profile),
+      learnerContext: buildLearnerContext(
+        learner.profile || profile?.profile,
+        learner.learning || profile?.learning,
+      ),
+      mode: "guide",
     });
 
     const lessonId = randomUUID();

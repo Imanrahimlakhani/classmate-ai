@@ -94,8 +94,37 @@ export async function verifyAndRepairVisualPlan(
     });
   }
 
+  // If algebra repair dropped scenes, pad with section key-points so coverage stays full.
+  const quizIndex = scenes.findIndex((s) => s.visual.type === "quiz");
+  const insertAt = quizIndex >= 0 ? quizIndex : scenes.length;
+  let sectionPad = 0;
+  while (scenes.length < 8 && sectionPad < (lesson.sections || []).length) {
+    const section = lesson.sections[sectionPad]!;
+    sectionPad += 1;
+    scenes.splice(insertAt + sectionPad - 1, 0, {
+      narration:
+        lesson.language === "ur"
+          ? `اب ${section.heading} دیکھتے ہیں۔`
+          : `Next, let's cover ${section.heading}.`,
+      visual: {
+        type: "key_point",
+        text: `${section.heading}: ${section.body}`.slice(0, 280),
+        emoji: "📘",
+      },
+    });
+  }
+
   if (scenes.length < 3) {
     throw new Error("Visual lesson lost too many scenes during verification.");
+  }
+
+  if (scenes.length > 18) {
+    const quiz = scenes.filter((s) => s.visual.type === "quiz").slice(-1);
+    const body = scenes
+      .filter((s) => s.visual.type !== "quiz")
+      .slice(0, 18 - quiz.length);
+    scenes.length = 0;
+    scenes.push(...body, ...quiz);
   }
 
   // Final answer badge: mark checked when last algebra/final content aligns.

@@ -1,6 +1,8 @@
 const DEFAULT_PROJECT_ID = "gdp-event-tcbkeb";
 const DEFAULT_GEMINI_LOCATION = "global";
 const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
+const DEFAULT_GEMINI_FAST_MODEL = "gemini-2.5-flash";
+const DEFAULT_TEACHER_PERSONA = "Miss Ayesha";
 
 function envOrDefault(key: string, fallback: string): string {
   const value = process.env[key];
@@ -30,6 +32,10 @@ export const config = {
   },
   gemini: {
     model: envOrDefault("GEMINI_MODEL", DEFAULT_GEMINI_MODEL),
+    fastModel: envOrDefault("GEMINI_FAST_MODEL", DEFAULT_GEMINI_FAST_MODEL),
+  },
+  teacher: {
+    personaName: envOrDefault("TEACHER_PERSONA_NAME", DEFAULT_TEACHER_PERSONA),
   },
   storage: {
     bucket: envOrDefault(
@@ -49,12 +55,28 @@ export const config = {
     /** Browser visual lesson player (animated + narrated). */
     enabled: true,
   },
+  email: {
+    /** resend | smtp | firebase_link */
+    provider: envOrDefault("EMAIL_PROVIDER", "firebase_link"),
+    from: envOrDefault("EMAIL_FROM", "ClassMate AI <noreply@classmate.ai>"),
+    resendApiKey: process.env.RESEND_API_KEY ?? "",
+    smtpUrl: process.env.SMTP_URL ?? "",
+  },
+  auth: {
+    otpTtlMs: 10 * 60_000,
+    otpMaxAttempts: 5,
+    otpLockMs: 15 * 60_000,
+    resendCooldownMs: 60_000,
+  },
 } as const;
 
 export const GCP_PROJECT_ID = config.gcp.projectId;
 export const GCP_LOCATION = config.gcp.location;
 export const GEMINI_MODEL = config.gemini.model;
+export const GEMINI_FAST_MODEL = config.gemini.fastModel;
+export const TEACHER_PERSONA_NAME = config.teacher.personaName;
 export const GCS_BUCKET = config.storage.bucket;
+export { DEFAULT_GEMINI_FAST_MODEL, DEFAULT_TEACHER_PERSONA };
 export const REGISTRATION_BONUS = config.credits.registrationBonus;
 export const VIDEO_CREDIT_COST = config.credits.videoCost;
 export const MAX_TOOL_ITERATIONS = 8;

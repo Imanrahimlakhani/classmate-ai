@@ -6,32 +6,10 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import { MermaidDiagram } from "@/components/lesson/MermaidDiagram";
-
-function normalizeTeacherText(input: string): string {
-  // Protect math spans so \text / \times / \neq are not destroyed by unescape.
-  const slots: string[] = [];
-  const protectedValue = input.replace(
-    /(\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/g,
-    (match) => {
-      const i = slots.length;
-      slots.push(match);
-      return `\u0000MATH${i}\u0000`;
-    },
-  );
-
-  const unescaped = protectedValue
-    .replace(/\\r\\n/g, "\n")
-    .replace(/\\n/g, "\n")
-    .replace(/\r\n/g, "\n")
-    .trim();
-
-  return unescaped.replace(/\u0000MATH(\d+)\u0000/g, (_, index: string) => {
-    return slots[Number(index)] ?? "";
-  });
-}
+import { sanitizeTeacherText } from "@/lib/lesson/sanitizeTeacherText";
 
 export function TeacherMarkdown({ content }: { content: string }) {
-  const text = normalizeTeacherText(content);
+  const text = sanitizeTeacherText(content || "");
   if (!text) return null;
 
   const components: Components = {
@@ -60,6 +38,19 @@ export function TeacherMarkdown({ content }: { content: string }) {
     li: ({ children }) => <li className="leading-7">{children}</li>,
     strong: ({ children }) => (
       <strong className="font-semibold text-foreground">{children}</strong>
+    ),
+    table: ({ children }) => (
+      <div className="my-3 overflow-x-auto">
+        <table className="w-full border-collapse text-sm">{children}</table>
+      </div>
+    ),
+    th: ({ children }) => (
+      <th className="border border-border bg-background px-2 py-1.5 text-left font-semibold">
+        {children}
+      </th>
+    ),
+    td: ({ children }) => (
+      <td className="border border-border px-2 py-1.5 align-top">{children}</td>
     ),
     code: ({ className, children, ...props }) => {
       const textContent = String(children).replace(/\n$/, "");

@@ -9,22 +9,23 @@ import {
 import type { LessonContent } from "@/lib/schemas/lesson";
 
 const SYSTEM = `You are ClassMate AI's visual lesson director.
-Turn a verified written lesson into a short animated visual lesson plan for a patient teacher.
+Turn a verified written lesson into a complete animated visual lesson for a patient teacher.
 When a LEARNER PROFILE is provided, match that student's nickname, level, language/script, interests, and learning style (not a generic 12-year-old).
 
 Rules:
 - Use ONLY facts from the verified lesson. Do not invent new math or science facts.
-- Explain like a patient teacher: warm, clear, one idea per scene.
-- 6–10 scenes total.
-- Start with a hook / real-life example.
-- End with a short recap (key_point) and then a quiz.
-- Mix visuals: use equation_steps for algebra, diagram for processes/cycles/relations, key_point for big ideas, quiz at the end.
-- Narration: 1–2 short kid-friendly sentences per scene, in the lesson language.
+- Explain like a patient teacher: warm, clear, one idea per scene — but cover the WHOLE topic, not a highlight reel.
+- 10–16 scenes total (never fewer than 10). Prefer closer to 14 when the written lesson has many sections or steps.
+- Map every written section / solution step into at least one scene. Do not skip definitions, adjustments, worked numbers, or the final answer.
+- Arc: hook → prerequisites/definitions → worked explanation (multiple scenes) → common mistake or tip → recap (key_point) → quiz.
+- End with a short recap (key_point) and then a quiz (exactly one quiz, last scene).
+- Mix visuals: equation_steps for algebra/accounts math, diagram for processes/cycles/relations, key_point for big ideas, quiz at the end.
+- Narration: 2–4 clear sentences per scene (enough to teach, not just label), in the lesson language.
   - If language is "ur": write narration in Urdu script (نستعلیق), not Roman Urdu.
-- For equation_steps: each step.latex should be KaTeX-ready (no $ wrappers). Include op when a term moves/changes, with highlight terms.
+- For equation_steps: each step.latex should be KaTeX-ready (no $ wrappers). Include op when a term moves/changes, with highlight terms. Prefer several equation_steps scenes over cramming every step into one.
 - For diagram: place nodes with x,y in 0–100; use sensible icons; edges with short labels.
-- For quiz: 3–4 options; answer must exactly match one option.
-- Keep scenes short enough to speak in under ~12 seconds.`;
+- For quiz: 3–4 options; answer must exactly match one option; test a core idea from the lesson.
+- Keep each scene speakable in roughly 15–22 seconds (not tiny 1-liners).`;
 
 const visualSceneSchema = {
   type: Type.OBJECT,
@@ -165,23 +166,37 @@ function parseJsonObject(text: string): unknown {
 
 function lessonBrief(lesson: LessonContent): string {
   const sections = (lesson.sections || [])
-    .slice(0, 6)
     .map((s) => `## ${s.heading}\n${s.body}`)
     .join("\n\n");
+  const steps = (lesson.solutionSteps || [])
+    .map(
+      (s) =>
+        `${s.stepNumber}. ${s.title}: ${s.action} — ${s.explanation}${
+          s.formula ? ` [${s.formula}]` : ""
+        }`,
+    )
+    .join("\n");
+  const keyIdeas = (lesson.keyIdeas || []).filter(Boolean).join(" | ");
   return `Subject: ${lesson.subject}
 Topic: ${lesson.topic}
 Language: ${lesson.language}
+Difficulty: ${lesson.difficulty}
 Question: ${lesson.extractedQuestion || lesson.originalQuestion}
 Introduction: ${lesson.explanationIntroduction || ""}
-Sections:
+Key ideas: ${keyIdeas || "(none)"}
+Sections (cover ALL of these in the visual):
 ${sections}
+Solution steps (each should appear in the visual where relevant):
+${steps}
 Final answer: ${lesson.finalAnswer}
-Formulas: ${(lesson.relevantFormulas || []).join(" ; ")}`;
+Formulas: ${(lesson.relevantFormulas || []).join(" ; ")}
+Additional example: ${lesson.additionalExample || "(none)"}`;
 }
 
-export async function planVisualLesson(
+async function draftVisualPlanOnce(
   lesson: LessonContent,
-  learnerContext?: string,
+  learnerContext: string | undefined,
+  extraInstruction: string,
 ): Promise<VisualLessonPlan> {
   const ai = getGenAI();
   const model = getGeminiModelName();
@@ -192,20 +207,22 @@ export async function planVisualLesson(
         role: "user",
         parts: [
           {
-            text: `Create a visual lesson plan JSON from this verified lesson.
+            text: `Create a COMPLETE visual lesson plan JSON from this verified lesson.
+Cover every section and solution step — do not summarize the topic into a few slides.
+${extraInstruction}
 
 ${learnerContext || "Learner profile: not set yet."}
 
 ${lessonBrief(lesson)}
 
-Return ONLY the plan JSON with title + scenes (6–10).`,
+Return ONLY the plan JSON with title + scenes (10–16 scenes required).`,
           },
         ],
       },
     ],
     config: {
       systemInstruction: SYSTEM,
-      temperature: 0.4,
+      temperature: 0.45,
       responseMimeType: "application/json",
       responseSchema: planResponseSchema,
     },
@@ -216,6 +233,26 @@ Return ONLY the plan JSON with title + scenes (6–10).`,
   const raw = parseJsonObject(text) as Record<string, unknown>;
   raw.language = lesson.language === "ur" ? "ur" : "en";
   return normalizeVisualPlan(raw);
+}
+
+export async function planVisualLesson(
+  lesson: LessonContent,
+  learnerContext?: string,
+): Promise<VisualLessonPlan> {
+  let plan = await draftVisualPlanOnce(lesson, learnerContext, "");
+  if (plan.scenes.length < 10) {
+    plan = await draftVisualPlanOnce(
+      lesson,
+      learnerContext,
+      `Previous draft only had ${plan.scenes.length} scenes — too short. Expand to at least 12 scenes that teach the full topic step-by-step.`,
+    );
+  }
+  if (plan.scenes.length < 10) {
+    throw new Error(
+      `Visual plan too short (${plan.scenes.length} scenes). Need 10–16 for full topic coverage.`,
+    );
+  }
+  return plan;
 }
 
 export async function repairEquationScene(

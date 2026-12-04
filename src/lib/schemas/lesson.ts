@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sanitizeTeacherText } from "@/lib/lesson/sanitizeTeacherText";
 
 export const LessonSectionSchema = z.object({
   heading: z.string().min(1),
@@ -102,6 +103,63 @@ export const LessonContentSchema = z.object({
   visualAids: z.array(VisualAidSchema).default([]),
   videoScript: z.string().min(1),
   videoScenes: z.array(VideoSceneSchema).min(3),
+  /** Adaptive teacher: guide (Socratic) vs explain (concept). */
+  mode: z.enum(["guide", "explain"]).optional(),
+  /** 2–6 bullet ideas for teach-back / memory. */
+  keyIdeas: z.array(z.string()).default([]),
+  /** Hidden verified steps for Guide mode. */
+  guideSteps: z
+    .array(
+      z.object({
+        id: z.string(),
+        goal: z.string(),
+        expected: z.string(),
+        hint1: z.string(),
+        hint2: z.string(),
+        explanation: z.string(),
+      }),
+    )
+    .optional(),
+  guideState: z
+    .object({
+      currentStepIndex: z.number().int().nonnegative().default(0),
+      stepsProgress: z
+        .array(
+          z.object({
+            stepId: z.string(),
+            status: z.enum(["pending", "active", "completed", "revealed"]),
+            attempts: z.number().int().nonnegative().default(0),
+            lastAttempt: z.string().optional(),
+          }),
+        )
+        .default([]),
+      completed: z.boolean().default(false),
+      teachBackDone: z.boolean().default(false),
+      updatedAt: z.string().optional(),
+    })
+    .optional(),
+  verificationReport: z
+    .object({
+      items: z.array(
+        z.object({
+          label: z.string(),
+          ok: z.boolean(),
+        }),
+      ),
+      summary: z.string().optional(),
+    })
+    .optional(),
+  factCheck: z
+    .object({
+      claims: z.array(
+        z.object({
+          claim: z.string(),
+          ok: z.boolean(),
+          correction: z.string().optional(),
+        }),
+      ),
+    })
+    .optional(),
 });
 
 export type LessonSection = z.infer<typeof LessonSectionSchema>;
@@ -386,6 +444,20 @@ export function normalizeLessonContent(raw: unknown): LessonContent {
     obj.visualAids = [];
   }
 
+  if (!Array.isArray(obj.keyIdeas) || (obj.keyIdeas as unknown[]).length === 0) {
+    const concepts = Array.isArray(obj.conceptsRequired)
+      ? (obj.conceptsRequired as string[])
+      : [];
+    obj.keyIdeas = [
+      ...concepts.slice(0, 3),
+      String(obj.topic || "core idea"),
+    ].filter(Boolean);
+  }
+
+  if (obj.mode !== "guide" && obj.mode !== "explain") {
+    delete obj.mode;
+  }
+
   // Build adaptive check from practiceQuestion when structured check is missing.
   const existingCheck =
     obj.checkQuestion && typeof obj.checkQuestion === "object"
@@ -422,6 +494,28 @@ export function normalizeLessonContent(raw: unknown): LessonContent {
           ? ""
           : String(existingCheck.hint),
     };
+  }
+
+  // Strip leaked HTML (<br>, etc.) from student-facing fields.
+  if (typeof obj.explanationIntroduction === "string") {
+    obj.explanationIntroduction = sanitizeTeacherText(
+      obj.explanationIntroduction,
+    );
+  }
+  if (typeof obj.finalAnswer === "string") {
+    obj.finalAnswer = sanitizeTeacherText(obj.finalAnswer);
+  }
+  if (typeof obj.additionalExample === "string") {
+    obj.additionalExample = sanitizeTeacherText(obj.additionalExample);
+  }
+  if (Array.isArray(obj.sections)) {
+    obj.sections = (obj.sections as Array<Record<string, unknown>>).map(
+      (s) => ({
+        ...s,
+        heading: sanitizeTeacherText(String(s.heading || "")),
+        body: sanitizeTeacherText(String(s.body || "")),
+      }),
+    );
   }
 
   return LessonContentSchema.parse(obj);

@@ -86,7 +86,11 @@ export const VisualSceneSchema = z.object({
 
 export const VisualLessonPlanSchema = z.object({
   title: z.string().min(1),
-  scenes: z.array(VisualSceneSchema).min(3).max(12),
+  /**
+   * New plans aim for 10–16 scenes (see planAgent).
+   * Min stays 3 so older saved visuals still load.
+   */
+  scenes: z.array(VisualSceneSchema).min(3).max(18),
   answerChecked: z.boolean().default(true),
   language: z.enum(["en", "ur"]).default("en"),
 });
@@ -116,6 +120,9 @@ export function normalizeVisualPlan(raw: unknown): VisualLessonPlan {
   };
   if (cleaned.scenes.length < 3) {
     throw new Error("Visual lesson needs at least 3 scenes.");
+  }
+  if (cleaned.scenes.length > 18) {
+    cleaned.scenes = cleaned.scenes.slice(0, 18);
   }
   return VisualLessonPlanSchema.parse(cleaned);
 }

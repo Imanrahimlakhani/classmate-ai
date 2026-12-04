@@ -25,9 +25,10 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           ref={ref}
           id={inputId}
           className={cn(
-            "flex min-h-[120px] w-full resize-y rounded-2xl border border-border bg-surface px-4 py-3 text-sm text-foreground shadow-sm placeholder:text-slate-400",
+            "flex min-h-[120px] w-full resize-y rounded-[var(--radius-card)] border border-border bg-surface px-4 py-3 text-sm text-foreground shadow-sm",
+            "placeholder:text-slate-400 dark:placeholder:text-slate-500",
             "focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20",
-            error && "border-red-500 focus-visible:ring-red-200",
+            error && "border-danger focus-visible:ring-danger/25",
             className,
           )}
           aria-invalid={error ? true : undefined}
@@ -35,7 +36,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           {...props}
         />
         {error ? (
-          <p id={`${inputId}-error`} className="text-sm text-red-600" role="alert">
+          <p id={`${inputId}-error`} className="text-sm text-danger" role="alert">
             {error}
           </p>
         ) : null}

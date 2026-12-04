@@ -1,63 +1,115 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { Spinner } from "@/components/ui/Spinner";
-import { hasCompletedOnboarding } from "@/lib/learner/types";
+import { AuthLoadingSkeleton } from "@/components/auth/AuthLoadingSkeleton";
+import { Button } from "@/components/ui/Button";
+import { resolveAuthDestination } from "@/lib/auth/post-auth";
+
+function isVerified(user: NonNullable<ReturnType<typeof useAuth>["user"]>, profile: ReturnType<typeof useAuth>["profile"]) {
+  return (
+    user.emailVerified ||
+    user.providerData.some((p) => p.providerId === "google.com") ||
+    Boolean(profile?.emailVerified)
+  );
+}
 
 export function AuthGate({
   children,
   allowIncompleteProfile = false,
+  allowUnverified = false,
 }: {
   children: React.ReactNode;
   /** Onboarding page must not redirect to itself. */
   allowIncompleteProfile?: boolean;
+  /** Verify-email page must not redirect to itself. */
+  allowUnverified?: boolean;
 }) {
-  const { user, loading, profile } = useAuth();
+  const { user, loading, profile, error, refreshProfile } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const [profileWaitExpired, setProfileWaitExpired] = useState(false);
 
   useEffect(() => {
-    if (!loading && !user) {
-      router.replace("/login");
+    if (!(user && !profile) || loading) {
+      setProfileWaitExpired(false);
       return;
     }
+    const t = window.setTimeout(() => setProfileWaitExpired(true), 5_000);
+    return () => window.clearTimeout(t);
+  }, [user, profile, loading]);
+
+  useEffect(() => {
+    if (loading || !user) {
+      if (!loading && !user) router.replace("/login");
+      return;
+    }
+
+    if (!isVerified(user, profile) && !allowUnverified) {
+      if (pathname !== "/verify-email") router.replace("/verify-email");
+      return;
+    }
+
+    // Wait for profile before deciding onboarding vs app (unless timed out / error).
+    if (!profile && !profileWaitExpired && !error) return;
+
+    const destination = resolveAuthDestination(user, profile);
     if (
-      !loading &&
-      user &&
+      destination === "/onboarding" &&
       !allowIncompleteProfile &&
-      profile &&
-      !hasCompletedOnboarding(profile.profile) &&
       pathname !== "/onboarding"
     ) {
       router.replace("/onboarding");
     }
-  }, [loading, user, profile, router, allowIncompleteProfile, pathname]);
+  }, [
+    loading,
+    user,
+    profile,
+    router,
+    allowIncompleteProfile,
+    allowUnverified,
+    pathname,
+    profileWaitExpired,
+    error,
+  ]);
 
-  if (loading || (user && !profile)) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Spinner label="Checking sign-in" />
-      </div>
-    );
+  if (loading) {
+    return <AuthLoadingSkeleton />;
   }
 
   if (!user) {
-    return null;
+    return <AuthLoadingSkeleton label="Redirecting to log in" />;
   }
 
-  if (
-    !allowIncompleteProfile &&
-    profile &&
-    !hasCompletedOnboarding(profile.profile) &&
-    pathname !== "/onboarding"
-  ) {
+  if (!isVerified(user, profile) && !allowUnverified) {
+    return <AuthLoadingSkeleton label="Email verification required" />;
+  }
+
+  if (!profile && !profileWaitExpired && !error) {
+    return <AuthLoadingSkeleton />;
+  }
+
+  if (!profile && (error || profileWaitExpired)) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Spinner label="Setting up your teacher" />
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-4 text-center">
+        <p className="text-sm text-foreground-muted">
+          {error || "Could not load your profile. Check your connection."}
+        </p>
+        <Button type="button" onClick={() => void refreshProfile()}>
+          Retry
+        </Button>
       </div>
     );
+  }
+
+  const destination = resolveAuthDestination(user, profile);
+  if (
+    destination === "/onboarding" &&
+    !allowIncompleteProfile &&
+    pathname !== "/onboarding"
+  ) {
+    return <AuthLoadingSkeleton label="Setting up your teacher" />;
   }
 
   return <>{children}</>;

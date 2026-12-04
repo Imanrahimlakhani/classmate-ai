@@ -1,145 +1,231 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
 } from "firebase/auth";
-import { getClientAuth, getGoogleProvider } from "@/lib/firebase/client";
-import { Logo } from "@/components/brand/Logo";
+import { AuthSplitLayout, AuthDivider } from "@/components/auth/AuthSplitLayout";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
+import { PasswordField } from "@/components/auth/PasswordField";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
+import { getClientAuth, getGoogleProvider } from "@/lib/firebase/client";
+import {
+  establishSession,
+  resolveAuthDestination,
+  syncUserProfile,
+} from "@/lib/auth/post-auth";
+import { loginSchema, type LoginValues } from "@/lib/auth/schemas";
+import { Suspense } from "react";
+import { AuthLoadingSkeleton } from "@/components/auth/AuthLoadingSkeleton";
 
-export default function LoginPage() {
+function friendlyLoginError(err: unknown): string {
+  const code =
+    err && typeof err === "object" && "code" in err
+      ? String((err as { code: string }).code)
+      : "";
+  if (
+    code === "auth/invalid-credential" ||
+    code === "auth/wrong-password" ||
+    code === "auth/user-not-found"
+  ) {
+    return "Email or password doesn't match. Try again or reset your password.";
+  }
+  if (code === "auth/too-many-requests") {
+    return "Too many attempts. Wait a moment, then try again.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "Could not reach Firebase Auth. Try Chrome/Edge and disable blockers for localhost.";
+  }
+  return err instanceof Error ? err.message : "Could not sign in. Try again.";
+}
+
+function LoginForm() {
   const router = useRouter();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const searchParams = useSearchParams();
+  const { user, profile, loading } = useAuth();
+  const submitting = useRef(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  async function handleEmail(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      await signInWithEmailAndPassword(
-        getClientAuth(),
-        email.trim(),
-        password,
-      );
-      router.push("/dashboard"); // AuthGate sends new users to /onboarding
-    } catch (err) {
-      const code =
-        err && typeof err === "object" && "code" in err
-          ? String((err as { code: string }).code)
-          : "";
-      if (code === "auth/network-request-failed") {
-        setError(
-          "Could not reach Firebase Auth from this browser. Open http://localhost:3000 in Chrome or Edge and retry. Disable ad blockers for localhost.",
-        );
-      } else {
-        setError(
-          err instanceof Error ? err.message : "Could not sign in. Try again.",
-        );
-      }
-    } finally {
-      setLoading(false);
+  const {
+    register,
+    control,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: {
+      email: "",
+      password: "",
+      rememberMe: true,
+    },
+    mode: "onBlur",
+  });
+
+  useEffect(() => {
+    if (loading || !user) return;
+    const dest = resolveAuthDestination(user, profile);
+    const next = searchParams.get("next");
+    if (dest === "/app" && next?.startsWith("/")) {
+      router.replace(next);
+      return;
     }
+    router.replace(dest);
+  }, [loading, user, profile, router, searchParams]);
+
+  async function finishSignIn() {
+    const current = getClientAuth().currentUser;
+    if (!current) throw new Error("Not signed in");
+    await establishSession(current);
+    const nextProfile = await syncUserProfile(current);
+    const dest = resolveAuthDestination(current, nextProfile);
+    const next = searchParams.get("next");
+    if (dest === "/app" && next?.startsWith("/")) {
+      router.push(next);
+      return;
+    }
+    router.push(dest);
   }
 
-  async function handleGoogle() {
-    setError(null);
-    setLoading(true);
+  const onSubmit = handleSubmit(async (values) => {
+    if (submitting.current) return;
+    submitting.current = true;
+    setFormError(null);
     try {
-      await signInWithPopup(getClientAuth(), getGoogleProvider());
-      router.push("/dashboard"); // AuthGate sends new users to /onboarding
+      await setPersistence(
+        getClientAuth(),
+        values.rememberMe
+          ? browserLocalPersistence
+          : browserSessionPersistence,
+      );
+      await signInWithEmailAndPassword(
+        getClientAuth(),
+        values.email.trim(),
+        values.password,
+      );
+      await finishSignIn();
     } catch (err) {
-      setError(
+      setFormError(friendlyLoginError(err));
+    } finally {
+      submitting.current = false;
+    }
+  });
+
+  async function handleGoogle() {
+    if (submitting.current || googleLoading) return;
+    setGoogleLoading(true);
+    setFormError(null);
+    try {
+      await setPersistence(getClientAuth(), browserLocalPersistence);
+      await signInWithPopup(getClientAuth(), getGoogleProvider());
+      await finishSignIn();
+    } catch (err) {
+      setFormError(
         err instanceof Error ? err.message : "Google sign-in failed.",
       );
     } finally {
-      setLoading(false);
+      setGoogleLoading(false);
     }
   }
 
+  const busy = isSubmitting || googleLoading;
+
+  if (loading || user) {
+    return <AuthLoadingSkeleton label="Signing you in" />;
+  }
+
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4 py-12">
-      <div className="mb-8">
-        <Logo size="lg" showTagline />
-      </div>
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Log in</CardTitle>
-          <CardDescription>
-            Continue learning with your ClassMate AI account.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form onSubmit={handleEmail} className="space-y-4">
-            <Input
-              label="Email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <Input
-              label="Password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            {error ? (
-              <p className="text-sm text-red-600" role="alert">
-                {error}
-              </p>
-            ) : null}
-            <Button type="submit" className="w-full" loading={loading}>
-              Log in
-            </Button>
-          </form>
-          <div className="relative py-2">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-surface px-2 text-foreground-muted">Or</span>
-            </div>
-          </div>
-          <Button
-            type="button"
-            variant="secondary"
-            className="w-full"
-            onClick={handleGoogle}
-            loading={loading}
-          >
-            Continue with Google
-          </Button>
-          <p className="text-center text-sm text-foreground-muted">
+    <AuthSplitLayout
+      title="Welcome back"
+      subtitle="Log in to pick up where you left off with Miss Ayesha."
+    >
+      <div className="space-y-5">
+        <GoogleAuthButton
+          onClick={() => void handleGoogle()}
+          loading={googleLoading}
+        />
+        <AuthDivider />
+        <form onSubmit={onSubmit} className="space-y-4" noValidate>
+          <Input
+            label="Email"
+            type="email"
+            autoComplete="email"
+            error={errors.email?.message}
+            {...register("email")}
+          />
+          <Controller
+            name="password"
+            control={control}
+            render={({ field }) => (
+              <PasswordField
+                label="Password"
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                name={field.name}
+                error={errors.password?.message}
+                autoComplete="current-password"
+              />
+            )}
+          />
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <label className="flex items-center gap-2 text-foreground-muted">
+              <input
+                type="checkbox"
+                className="h-4 w-4 rounded border-border"
+                {...register("rememberMe")}
+              />
+              Remember me
+            </label>
             <Link
-              href="/reset"
-              className="text-primary hover:text-primary-hover font-medium"
+              href="/forgot-password"
+              className="font-medium text-primary hover:text-primary-hover"
             >
               Forgot password?
             </Link>
-          </p>
-          <p className="text-center text-sm text-foreground-muted">
-            New here?{" "}
-            <Link
-              href="/register"
-              className="text-primary hover:text-primary-hover font-medium"
-            >
-              Sign up
-            </Link>
-          </p>
-        </CardContent>
-      </Card>
-    </div>
+          </div>
+          {formError ? (
+            <p className="text-sm text-danger" role="alert">
+              {formError}
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            className="w-full"
+            loading={isSubmitting}
+            disabled={busy}
+          >
+            Log in
+          </Button>
+        </form>
+        <p className="text-center text-sm text-foreground-muted">
+          New here?{" "}
+          <Link
+            href="/signup"
+            className="font-medium text-primary hover:text-primary-hover"
+          >
+            Sign up
+          </Link>
+        </p>
+      </div>
+    </AuthSplitLayout>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<AuthLoadingSkeleton />}>
+      <LoginForm />
+    </Suspense>
   );
 }

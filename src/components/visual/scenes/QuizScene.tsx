@@ -50,12 +50,14 @@ export function QuizScene({
                 onClick={() => choose(option)}
                 disabled={Boolean(picked)}
                 className={cn(
-                  "rounded-2xl border px-4 py-3 text-left text-sm sm:text-base transition-colors",
-                  !picked && "hover:border-sky-400 hover:bg-sky-50",
-                  isPick && correct && "border-emerald-500 bg-emerald-50",
-                  isPick && !correct && "border-rose-400 bg-rose-50",
-                  picked && isAnswer && "border-emerald-500 bg-emerald-50",
-                  picked && !isPick && !isAnswer && "opacity-60",
+                  // Force dark text on light pills — quiz card is always white,
+                  // but app dark mode would otherwise inherit pale foreground.
+                  "rounded-2xl border border-slate-300 bg-white px-4 py-3 text-left text-sm sm:text-base font-medium text-slate-900 transition-colors",
+                  !picked && "hover:border-sky-500 hover:bg-sky-50",
+                  isPick && correct && "border-emerald-500 bg-emerald-50 text-emerald-900",
+                  isPick && !correct && "border-rose-400 bg-rose-50 text-rose-900",
+                  picked && isAnswer && "border-emerald-500 bg-emerald-50 text-emerald-900",
+                  picked && !isPick && !isAnswer && "opacity-50 text-slate-600",
                 )}
               >
                 {option}

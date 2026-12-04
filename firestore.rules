@@ -9,12 +9,24 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == userId;
     }
 
+    function ownsLesson() {
+      return signedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.uid == request.auth.uid
+      );
+    }
+
     match /users/{userId} {
       allow read: if isOwner(userId);
       allow write: if false;
     }
 
     match /lessons/{lessonId} {
+      allow read: if ownsLesson();
+      allow write: if false;
+    }
+
+    match /worksheets/{worksheetId} {
       allow read: if signedIn() && resource.data.userId == request.auth.uid;
       allow write: if false;
     }
@@ -36,6 +48,10 @@ service cloud.firestore {
     match /studentSettings/{userId} {
       allow read: if isOwner(userId);
       allow write: if false;
+    }
+
+    match /emailOtps/{uid} {
+      allow read, write: if false;
     }
   }
 }

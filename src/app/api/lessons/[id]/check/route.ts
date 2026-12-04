@@ -10,11 +10,19 @@ import {
 } from "@/lib/schemas/lesson";
 import {
   getUserProfile,
+  saveLearnerLearning,
   saveLearnerProfile,
 } from "@/lib/credits/credits";
-import { adaptLearnerAfterCheck } from "@/lib/learner/adapt";
+import {
+  adaptLearnerAfterCheck,
+  recordMisconception,
+} from "@/lib/learner/adapt";
 import { emptyLearnerProfile } from "@/lib/learner/types";
-import { buildLearnerContext } from "@/lib/learner/context";
+import {
+  buildLearnerContext,
+  getLearnerProfile,
+} from "@/lib/learner/context";
+import { diagnoseMisconception } from "@/lib/agents/diagnose";
 
 function toLessonContent(raw: Record<string, unknown>): LessonContent {
   const {
@@ -104,12 +112,16 @@ export async function POST(
     ).length;
 
     const user = await getUserProfile(token.uid);
+    const learner = await getLearnerProfile(token.uid);
     const result = await runMasteryCheck({
       lesson,
       check: activeCheck,
       studentAnswer,
       priorMisses,
-      learnerContext: buildLearnerContext(user?.profile),
+      learnerContext: buildLearnerContext(
+        learner.profile || user?.profile,
+        learner.learning || user?.learning,
+      ),
     });
 
     const now = new Date().toISOString();
@@ -141,8 +153,9 @@ export async function POST(
       { merge: true },
     );
 
+    let diagnosis = null;
     // Keep adapting the learner profile from quiz outcomes.
-    if (user?.profile?.onboardingCompleted) {
+    if (user?.profile?.onboardingCompleted || learner.profile.onboardingCompleted) {
       const recent = [...(mastery.attempts || []), attempt];
       let streak = 0;
       for (let i = recent.length - 1; i >= 0; i--) {
@@ -150,7 +163,7 @@ export async function POST(
         else break;
       }
       const adapted = adaptLearnerAfterCheck(
-        user.profile || emptyLearnerProfile(),
+        learner.profile || user?.profile || emptyLearnerProfile(),
         {
           subject: lesson.subject || "General",
           conceptFocus: activeCheck.conceptFocus,
@@ -158,8 +171,37 @@ export async function POST(
           recentCorrectStreak: streak,
         },
       );
+      let learning = learner.learning;
+      if (!result.isCorrect) {
+        try {
+          diagnosis = await diagnoseMisconception({
+            problem: activeCheck.prompt,
+            correctStep: {
+              expected: activeCheck.expectedAnswer,
+              goal: activeCheck.conceptFocus,
+            },
+            studentAnswer,
+            learnerContext: buildLearnerContext(adapted, learning),
+            priorCount:
+              learning.misconceptions.find(
+                (m) =>
+                  m.topic.toLowerCase() ===
+                  (activeCheck.conceptFocus || lesson.topic).toLowerCase(),
+              )?.count || 0,
+          });
+          const recorded = recordMisconception(learning, {
+            topic: activeCheck.conceptFocus || lesson.topic,
+            type: diagnosis.type,
+            description: diagnosis.whatTheyDid,
+          });
+          learning = recorded.learning;
+        } catch (diagErr) {
+          console.warn("diagnose on check failed", diagErr);
+        }
+      }
       try {
-        await saveLearnerProfile(token.uid, adapted);
+        await saveLearnerProfile(token.uid, adapted, learning);
+        await saveLearnerLearning(token.uid, learning);
       } catch (adaptErr) {
         console.warn("learner adapt failed", adaptErr);
       }
@@ -172,6 +214,7 @@ export async function POST(
         misconception: result.misconception,
         reteach: result.reteach,
         masteryStatus: result.masteryStatus,
+        diagnosis,
         nextCheck: nextCheck
           ? {
               prompt: nextCheck.prompt,

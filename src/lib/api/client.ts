@@ -111,6 +111,15 @@ export interface LessonSummary {
   topic: string;
   difficulty: string;
   language?: string;
+  title?: string;
+  summary?: string;
+  status?: "in_progress" | "mastered" | "needs_review" | "saved";
+  masteryScore?: number;
+  verified?: boolean;
+  mode?: "guide" | "explain" | "visual";
+  thumbnail?: string | null;
+  saved?: boolean;
+  uid?: string;
 }
 
 export interface CreateLessonPayload {
@@ -120,6 +129,8 @@ export interface CreateLessonPayload {
   inputType: "TEXT" | "CAMERA" | "UPLOAD";
   imageBase64?: string;
   mimeType?: string;
+  mode?: "guide" | "explain";
+  forceAssessProceed?: boolean;
 }
 
 export interface LessonDetailResponse {
@@ -138,6 +149,26 @@ export interface LessonDetailResponse {
     visualPlan?: import("@/lib/schemas/visualLesson").VisualLessonPlan | null;
   } | null;
 }
+
+export type GuideActionResponse = {
+  evaluation?: {
+    correct: boolean;
+    partiallyCorrect?: boolean;
+    reason?: string;
+  };
+  diagnosis?: import("@/lib/agents/schemas").DiagnoseResult | null;
+  guideState?: import("@/lib/agents/schemas").GuideState;
+  completed?: boolean;
+  nextStepIndex?: number;
+  hint?: string;
+  hintLevel?: number;
+  hintSuggestion?: string;
+  revealed?: { expected: string; explanation: string };
+  style?: string;
+  opener?: string;
+  content?: string;
+  stepIndex?: number;
+};
 
 type StoredLesson = LessonContent & {
   lessonId: string;
@@ -199,16 +230,43 @@ function normalizeLesson(
 
 export async function ensureUser(profile?: {
   displayName?: string | null;
+  name?: string | null;
   photoURL?: string | null;
 }): Promise<UserProfile> {
   const res = await apiFetch<{ profile: UserProfile }>("/api/auth/ensure-user", {
     method: "POST",
     body: JSON.stringify({
-      displayName: profile?.displayName ?? undefined,
+      displayName: profile?.displayName ?? profile?.name ?? undefined,
+      name: profile?.name ?? profile?.displayName ?? undefined,
       photoURL: profile?.photoURL ?? undefined,
     }),
   });
   return res.profile;
+}
+
+export async function sendEmailOtp(): Promise<{
+  ok?: boolean;
+  alreadyVerified?: boolean;
+  maskedEmail?: string;
+  expiresAt?: string;
+  resendAfterMs?: number;
+  mode?: string;
+  devCode?: string;
+  error?: string;
+}> {
+  return apiFetch("/api/auth/otp/send", { method: "POST", body: "{}" });
+}
+
+export async function verifyEmailOtp(code: string): Promise<{
+  ok: boolean;
+  emailVerified?: boolean;
+  error?: string;
+  remainingAttempts?: number;
+}> {
+  return apiFetch("/api/auth/otp/verify", {
+    method: "POST",
+    body: JSON.stringify({ code }),
+  });
 }
 
 export async function createLesson(
@@ -261,6 +319,7 @@ async function createLessonStreamingOnce(
     const decoder = new TextDecoder();
     let buffer = "";
     let lessonId: string | undefined;
+    let assessedBlocked = false;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -280,6 +339,9 @@ async function createLessonStreamingOnce(
             json,
           ) as import("@/lib/agent/progress").AgentProgressEvent;
           onEvent(event);
+          if (event.type === "input_assess") {
+            assessedBlocked = true;
+          }
           if (event.type === "lesson" || event.type === "complete") {
             lessonId = event.lessonId;
           }
@@ -292,8 +354,15 @@ async function createLessonStreamingOnce(
       }
     }
 
+    if (assessedBlocked && !lessonId) {
+      throw new ApiError("INPUT_ASSESS_BLOCKED", 422);
+    }
+
     if (!lessonId) {
-      throw new ApiError("Lesson stream ended without a result.", 500);
+      throw new ApiError(
+        "Lesson stream ended without a result. Check your connection and try again.",
+        500,
+      );
     }
     return { lessonId };
   } catch (err) {
@@ -326,6 +395,12 @@ export async function createLessonStreaming(
       return await createLessonStreamingOnce(payload, onEvent);
     } catch (err) {
       lastError = err;
+      if (
+        err instanceof ApiError &&
+        (err.message === "INPUT_ASSESS_BLOCKED" || err.status === 422)
+      ) {
+        break;
+      }
       const retryable =
         err instanceof ApiError &&
         (err.status === 408 ||
@@ -402,7 +477,21 @@ export async function solveWorksheetQuestion(payload: {
 }
 
 export async function listLessons(): Promise<{ lessons: LessonSummary[] }> {
-  const res = await apiFetch<{ lessons: StoredLesson[] }>("/api/lessons");
+  const res = await apiFetch<{
+    lessons: Array<
+      StoredLesson & {
+        title?: string;
+        summary?: string;
+        status?: LessonSummary["status"];
+        masteryScore?: number;
+        verified?: boolean;
+        mode?: LessonSummary["mode"];
+        thumbnail?: string | null;
+        saved?: boolean;
+        uid?: string;
+      }
+    >;
+  }>("/api/lessons");
   return {
     lessons: (res.lessons ?? [])
       .filter((lesson) => Boolean(lesson.lessonId))
@@ -418,8 +507,44 @@ export async function listLessons(): Promise<{ lessons: LessonSummary[] }> {
         topic: lesson.topic || "Lesson",
         difficulty: lesson.difficulty || "medium",
         language: lesson.language,
+        title: lesson.title,
+        summary: lesson.summary,
+        status: lesson.status,
+        masteryScore: lesson.masteryScore,
+        verified: lesson.verified,
+        mode: lesson.mode,
+        thumbnail: lesson.thumbnail,
+        saved: lesson.saved,
+        uid: lesson.uid,
       })),
   };
+}
+
+export async function patchLesson(
+  id: string,
+  patch: { title?: string; saved?: boolean; status?: string },
+): Promise<void> {
+  await apiFetch(`/api/lessons/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteLesson(
+  id: string,
+): Promise<{ ok: boolean; deleted?: Record<string, unknown> }> {
+  return apiFetch(`/api/lessons/${id}`, { method: "DELETE" });
+}
+
+export async function restoreLesson(
+  deleted: Record<string, unknown>,
+): Promise<void> {
+  const id = String(deleted.lessonId || "");
+  if (!id) throw new ApiError("Missing lesson id", 400);
+  await apiFetch(`/api/lessons/${id}/restore`, {
+    method: "POST",
+    body: JSON.stringify({ lesson: deleted }),
+  });
 }
 
 export async function getLesson(id: string): Promise<LessonDetailResponse> {
@@ -441,6 +566,7 @@ export async function submitMasteryCheck(
     misconception: string;
     reteach: string;
     masteryStatus: "MASTERED" | "LEARNING" | "STRUGGLING";
+    diagnosis?: import("@/lib/agents/schemas").DiagnoseResult | null;
     nextCheck: {
       prompt: string;
       conceptFocus?: string;
@@ -480,6 +606,48 @@ export async function submitFollowUp(
     generationId: res.generationId,
     explanationMode: res.explanationMode ?? explanationMode,
   };
+}
+
+export async function submitGuideAction(
+  lessonId: string,
+  payload: {
+    action: "attempt" | "hint" | "reveal" | "reexplain";
+    attempt?: string;
+    hintLevel?: 1 | 2;
+  },
+): Promise<GuideActionResponse> {
+  return apiFetch(`/api/lessons/${lessonId}/guide`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function submitTeachBack(
+  lessonId: string,
+  explanation: string,
+): Promise<{
+  result: import("@/lib/agents/schemas").TeachBackResult;
+  guideState?: import("@/lib/agents/schemas").GuideState;
+}> {
+  return apiFetch(`/api/lessons/${lessonId}/teach-back`, {
+    method: "POST",
+    body: JSON.stringify({ explanation }),
+  });
+}
+
+export async function requestReexplain(
+  lessonId: string,
+  style?: import("@/lib/agents/schemas").ReexplainStyle,
+): Promise<{
+  style: string;
+  opener: string;
+  content: string;
+  suggestVisual?: boolean;
+}> {
+  return apiFetch(`/api/lessons/${lessonId}/reexplain`, {
+    method: "POST",
+    body: JSON.stringify({ style }),
+  });
 }
 
 export async function requestVideoGeneration(payload: {

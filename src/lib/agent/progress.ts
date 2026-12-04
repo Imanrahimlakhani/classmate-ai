@@ -46,6 +46,9 @@ export type AgentProgressEvent =
         extractedQuestion: string;
         sections: Array<{ heading: string; body: string }>;
         finalAnswer: string;
+        mode?: "guide" | "explain";
+        intro?: string;
+        keyIdeas?: string[];
       };
     }
   | {
@@ -55,6 +58,15 @@ export type AgentProgressEvent =
   | {
       type: "error";
       message: string;
+    }
+  | {
+      type: "input_assess";
+      assessment: {
+        readable: boolean;
+        issues: string[];
+        extractedText: string;
+        confidence: number;
+      };
     };
 
 export const DEFAULT_AGENT_STEPS: AgentStepState[] = [

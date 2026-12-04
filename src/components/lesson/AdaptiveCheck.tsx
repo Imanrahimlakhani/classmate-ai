@@ -4,11 +4,13 @@ import { useMemo, useState } from "react";
 import { Lightbulb, Sparkles } from "lucide-react";
 import { submitMasteryCheck } from "@/lib/api/client";
 import type { CheckQuestion } from "@/lib/schemas/lesson";
+import type { DiagnoseResult } from "@/lib/agents/schemas";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
 import { Badge } from "@/components/ui/Badge";
+import { MisconceptionCard } from "@/components/lesson/MisconceptionCard";
 
 type PublicCheck = {
   prompt: string;
@@ -22,6 +24,7 @@ type CheckFeedback = {
   misconception: string;
   reteach: string;
   masteryStatus: "MASTERED" | "LEARNING" | "STRUGGLING";
+  diagnosis?: DiagnoseResult | null;
   nextCheck: PublicCheck | null;
 };
 
@@ -158,7 +161,9 @@ export function AdaptiveCheck({ lessonId, initialCheck }: AdaptiveCheckProps) {
               {feedback.isCorrect ? "Nice — that clicked." : "Almost — let's relearn it."}
             </p>
             <TeacherMarkdown content={feedback.feedback} />
-            {!feedback.isCorrect && feedback.misconception ? (
+            {!feedback.isCorrect && feedback.diagnosis ? (
+              <MisconceptionCard diagnosis={feedback.diagnosis} />
+            ) : !feedback.isCorrect && feedback.misconception ? (
               <p className="text-sm text-amber-900">
                 Likely mix-up: <strong>{feedback.misconception}</strong>
               </p>

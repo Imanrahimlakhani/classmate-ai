@@ -3,11 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Logo } from "@/components/brand/Logo";
 import { AuthGate } from "@/components/auth/AuthGate";
+import { AppShell } from "@/components/app/AppShell";
 import { LessonView } from "@/components/lesson/LessonView";
-import { Button } from "@/components/ui/Button";
-import { Spinner } from "@/components/ui/Spinner";
+import { AuthLoadingSkeleton } from "@/components/auth/AuthLoadingSkeleton";
 import { getLesson, type LessonDetailResponse } from "@/lib/api/client";
 
 export function LessonPageClient({ lessonId }: { lessonId: string }) {
@@ -40,20 +39,24 @@ export function LessonPageClient({ lessonId }: { lessonId: string }) {
 
   return (
     <AuthGate>
-      <div className="min-h-screen bg-background">
-        <header className="border-b border-border bg-surface">
-          <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-            <Logo href="/dashboard" size="sm" />
-            <Link href="/dashboard">
-              <Button variant="ghost" size="sm">
-                Dashboard
-              </Button>
+      <AppShell>
+        <div className="mx-auto w-full max-w-[1100px] px-4 sm:px-6 py-6 sm:py-8 pb-20">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <Link
+              href="/learning"
+              className="text-sm font-medium text-foreground-muted hover:text-foreground"
+            >
+              ← My Learning
+            </Link>
+            <Link
+              href="/app"
+              className="text-sm font-medium text-primary"
+            >
+              Ask another
             </Link>
           </div>
-        </header>
-        <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 pb-16">
           {loading ? (
-            <LessonLoading />
+            <AuthLoadingSkeleton label="Loading lesson" />
           ) : error || !lesson ? (
             <p className="text-center text-foreground-muted" role="alert">
               {error ?? "This lesson could not be loaded."}
@@ -66,16 +69,8 @@ export function LessonPageClient({ lessonId }: { lessonId: string }) {
               seedGenerationId={seedGenerationId}
             />
           )}
-        </main>
-      </div>
+        </div>
+      </AppShell>
     </AuthGate>
-  );
-}
-
-function LessonLoading() {
-  return (
-    <div className="flex min-h-[40vh] items-center justify-center">
-      <Spinner label="Loading lesson" />
-    </div>
   );
 }

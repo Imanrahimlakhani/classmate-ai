@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
 import { Copy, Sparkles } from "lucide-react";
+import { ListenButton } from "@/components/lesson/ListenButton";
 import { VIDEO_ENABLED, config } from "@/lib/config";
 import {
+  requestReexplain,
   requestVideoGeneration,
   submitFollowUp,
   type DeliveryMode,
@@ -21,14 +23,17 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Textarea } from "@/components/ui/Textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { VerificationBadge } from "@/components/lesson/VerificationBadge";
+import { VerificationPanel } from "@/components/lesson/VerificationPanel";
 import { CreditConfirmModal } from "@/components/lesson/CreditConfirmModal";
 import { VisualLessonHost } from "@/components/visual/VisualLessonHost";
 import { TeacherMarkdown } from "@/components/lesson/TeacherMarkdown";
 import { AdaptiveCheck } from "@/components/lesson/AdaptiveCheck";
 import { LessonVisualAid } from "@/components/lesson/LessonVisualAid";
+import { GuideStepper } from "@/components/lesson/GuideStepper";
+import { TeachBackCard } from "@/components/lesson/TeachBackCard";
 import { MicDictateButton } from "@/components/question/MicDictateButton";
 import { useSpeechDictation } from "@/hooks/useSpeechDictation";
+
 
 export interface LessonViewProps {
   lessonId: string;
@@ -45,7 +50,7 @@ export function LessonView({
   seedGenerationId,
 }: LessonViewProps) {
   const router = useRouter();
-  const { credits, refreshProfile, preferredLanguage } = useAuth();
+  const { credits, refreshProfile, preferredLanguage, profile } = useAuth();
   const [content] = useState<LessonContent>(() =>
     normalizeLessonContent(initial.content),
   );
@@ -69,6 +74,17 @@ export function LessonView({
   });
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reexplainLoading, setReexplainLoading] = useState(false);
+  const [showWrittenNotes, setShowWrittenNotes] = useState(false);
+  const [altExplanation, setAltExplanation] = useState<{
+    opener: string;
+    content: string;
+    style: string;
+  } | null>(null);
+  const isGuide =
+    content.mode === "guide" &&
+    Array.isArray(content.guideSteps) &&
+    content.guideSteps.length > 0;
 
   const sections = content.sections?.length
     ? content.sections
@@ -199,11 +215,37 @@ export function LessonView({
   const preferVisual = Boolean(generationId || autoStartVisual);
   const showVisualCta = !generationId && !autoStartVisual && !videoLoading;
 
+  async function handleReexplain() {
+    setReexplainLoading(true);
+    setError(null);
+    try {
+      const res = await requestReexplain(lessonId);
+      // Don't re-prompt for visual if they already chose Visual for this lesson.
+      if (res.suggestVisual && VIDEO_ENABLED && !preferVisual) {
+        setConfirmOpen(true);
+      } else if (res.suggestVisual && preferVisual && !generationId) {
+        void generateVideo({ skipConfirmClose: true });
+      }
+      setAltExplanation({
+        opener: res.opener,
+        content: res.content,
+        style: res.style,
+      });
+      setShowWrittenNotes(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not re-explain.");
+    } finally {
+      setReexplainLoading(false);
+    }
+  }
+
   const visualSection = VIDEO_ENABLED ? (
     <div ref={visualRef}>
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle>Visual lesson</CardTitle>
+          <CardTitle>
+            {preferVisual ? "Your visual lesson" : "Visual lesson"}
+          </CardTitle>
           {showVisualCta ? (
             <Button
               type="button"
@@ -233,124 +275,226 @@ export function LessonView({
   ) : null;
 
   return (
-    <div className="space-y-8" dir={isUrdu ? "rtl" : "ltr"}>
+    <div
+      className="grid gap-8 lg:grid-cols-[minmax(0,720px)_minmax(240px,1fr)] lg:items-start"
+      dir={isUrdu ? "rtl" : "ltr"}
+    >
+      <div className="space-y-8 min-w-0">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="text-sm text-foreground-muted">
             {content.subject} · {content.topic}
+            {isGuide ? " · Guide" : " · Explain"}
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold mt-1 text-balance">
             {content.extractedQuestion || content.originalQuestion}
           </h1>
         </div>
-        <VerificationBadge status={content.verificationStatus} />
+        <div className="lg:hidden">
+          <VerificationPanel
+            status={content.verificationStatus}
+            report={content.verificationReport}
+          />
+        </div>
       </div>
 
       {preferVisual ? visualSection : null}
 
-      <article className="rounded-3xl border border-border bg-surface px-5 py-6 sm:px-8 sm:py-8 shadow-[var(--shadow-soft)]">
-        <div className="flex items-center justify-between gap-3 mb-6">
-          <h2 className="font-display text-xl font-semibold">Explanation</h2>
+      {preferVisual ? (
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant="ghost"
+            variant="secondary"
             size="sm"
-            onClick={copyExplanation}
+            onClick={() => setShowWrittenNotes((v) => !v)}
           >
-            <Copy className="h-4 w-4" aria-hidden />
-            {copied ? "Copied" : "Copy"}
+            {showWrittenNotes ? "Hide written notes" : "Show written notes"}
           </Button>
         </div>
+      ) : null}
 
-        {content.explanationIntroduction?.trim() ? (
-          <TeacherMarkdown content={content.explanationIntroduction} />
-        ) : null}
-
-        {content.visualAids?.filter((v) => !v.afterHeading?.trim()).map((aid, i) => (
-          <LessonVisualAid key={`visual-top-${aid.title}-${i}`} aid={aid} />
-        ))}
-
-        <div className="space-y-8">
-          {sections.map((section, index) => (
-            <section key={`${section.heading}-${index}`} className="space-y-2">
-              <h3 className="font-display text-lg sm:text-xl font-semibold text-foreground">
-                {section.heading}
-              </h3>
-              <TeacherMarkdown content={section.body} />
-              {content.visualAids
-                ?.filter(
-                  (v) =>
-                    v.afterHeading?.trim() &&
-                    v.afterHeading.trim().toLowerCase() ===
-                      section.heading.trim().toLowerCase(),
-                )
-                .map((aid, i) => (
-                  <LessonVisualAid
-                    key={`visual-${section.heading}-${i}`}
-                    aid={aid}
-                  />
-                ))}
-            </section>
-          ))}
-        </div>
-
-        {content.visualAids
-          ?.filter((v) => {
-            const after = v.afterHeading?.trim();
-            if (!after) return false;
-            return !sections.some(
-              (s) => s.heading.trim().toLowerCase() === after.toLowerCase(),
-            );
-          })
-          .map((aid, i) => (
-            <LessonVisualAid key={`visual-extra-${aid.title}-${i}`} aid={aid} />
-          ))}
-
-        <div className="mt-8 rounded-2xl bg-primary-soft border border-blue-100 px-5 py-4">
-          <p className="text-sm font-medium text-primary mb-2">Final answers</p>
-          <TeacherMarkdown content={content.finalAnswer} />
-        </div>
-
-        {content.relevantFormulas?.length ? (
-          <div className="mt-6">
-            <p className="text-sm font-medium mb-2">Useful formulas</p>
-            <ul className="space-y-2">
-              {content.relevantFormulas.map((formula) => (
-                <li key={formula}>
-                  <TeacherMarkdown content={formatFormulaForDisplay(formula)} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {showExample ? (
-          <div className="mt-6 border-t border-border pt-6">
-            <h3 className="font-display text-lg font-semibold mb-2">
-              Another quick example
-            </h3>
-            <TeacherMarkdown content={content.additionalExample || ""} />
-          </div>
-        ) : null}
-
-      </article>
-
-      {content.checkQuestion?.prompt || content.practiceQuestion?.trim() ? (
-        <AdaptiveCheck
+      {isGuide && (!preferVisual || showWrittenNotes) ? (
+        <GuideStepper
           lessonId={lessonId}
-          initialCheck={
-            content.checkQuestion ??
-            (content.practiceQuestion
-              ? {
-                  prompt: content.practiceQuestion,
-                  expectedAnswer: content.finalAnswer.slice(0, 200),
-                  conceptFocus:
-                    content.conceptsRequired?.[0] || content.topic || "core idea",
-                  hint: "",
-                }
-              : null)
-          }
+          intro={content.explanationIntroduction || "Let's solve this together."}
+          steps={content.guideSteps || []}
+          keyIdeas={content.keyIdeas || content.conceptsRequired || []}
+          initialState={content.guideState}
+          language={isUrdu ? "ur" : "en"}
+          finalAnswer={content.finalAnswer}
         />
+      ) : null}
+
+      {!isGuide && (!preferVisual || showWrittenNotes) ? (
+        <>
+          <article className="rounded-3xl border border-border bg-surface px-5 py-6 sm:px-8 sm:py-8 shadow-[var(--shadow-soft)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+              <h2 className="font-display text-xl font-semibold">Explanation</h2>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={reexplainLoading}
+                  onClick={() => void handleReexplain()}
+                >
+                  Explain differently
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={copyExplanation}
+                >
+                  <Copy className="h-4 w-4" aria-hidden />
+                  {copied ? "Copied" : "Copy"}
+                </Button>
+              </div>
+            </div>
+
+            {altExplanation ? (
+              <div className="mb-6 rounded-2xl border border-sky-200 bg-sky-50/80 px-4 py-3">
+                <p className="text-sm font-medium text-sky-900">
+                  {altExplanation.opener}
+                </p>
+                <div className="mt-2">
+                  <TeacherMarkdown content={altExplanation.content} />
+                </div>
+              </div>
+            ) : null}
+
+            {content.explanationIntroduction?.trim() ? (
+              <TeacherMarkdown content={content.explanationIntroduction} />
+            ) : null}
+
+            {content.visualAids
+              ?.filter((v) => !v.afterHeading?.trim())
+              .map((aid, i) => (
+                <LessonVisualAid
+                  key={`visual-top-${aid.title}-${i}`}
+                  aid={aid}
+                />
+              ))}
+
+            <div className="space-y-8">
+              {sections.map((section, index) => (
+                <section
+                  key={`${section.heading}-${index}`}
+                  className="space-y-2"
+                >
+                  <h3 className="font-display text-lg sm:text-xl font-semibold text-foreground">
+                    {section.heading}
+                  </h3>
+                  <TeacherMarkdown content={section.body} />
+                  {content.visualAids
+                    ?.filter(
+                      (v) =>
+                        v.afterHeading?.trim() &&
+                        v.afterHeading.trim().toLowerCase() ===
+                          section.heading.trim().toLowerCase(),
+                    )
+                    .map((aid, i) => (
+                      <LessonVisualAid
+                        key={`visual-${section.heading}-${i}`}
+                        aid={aid}
+                      />
+                    ))}
+                </section>
+              ))}
+            </div>
+
+            {content.visualAids
+              ?.filter((v) => {
+                const after = v.afterHeading?.trim();
+                if (!after) return false;
+                return !sections.some(
+                  (s) =>
+                    s.heading.trim().toLowerCase() === after.toLowerCase(),
+                );
+              })
+              .map((aid, i) => (
+                <LessonVisualAid
+                  key={`visual-extra-${aid.title}-${i}`}
+                  aid={aid}
+                />
+              ))}
+
+            <div className="mt-8 rounded-2xl bg-primary-soft border border-blue-100 px-5 py-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium text-primary">
+                  Final answers
+                </p>
+                <ListenButton
+                  text={[
+                    content.explanationIntroduction,
+                    ...(content.sections || []).map(
+                      (s) => `${s.heading}. ${s.body}`,
+                    ),
+                    content.finalAnswer,
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n")}
+                  lang={isUrdu ? "ur" : "en"}
+                  label="Hear this lesson"
+                />
+              </div>
+              <TeacherMarkdown content={content.finalAnswer} />
+            </div>
+
+            {content.relevantFormulas?.length ? (
+              <div className="mt-6">
+                <p className="text-sm font-medium mb-2">Useful formulas</p>
+                <ul className="space-y-2">
+                  {content.relevantFormulas.map((formula) => (
+                    <li key={formula}>
+                      <TeacherMarkdown
+                        content={formatFormulaForDisplay(formula)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {showExample ? (
+              <div className="mt-6 border-t border-border pt-6">
+                <h3 className="font-display text-lg font-semibold mb-2">
+                  Another quick example
+                </h3>
+                <TeacherMarkdown content={content.additionalExample || ""} />
+              </div>
+            ) : null}
+          </article>
+
+          {content.keyIdeas?.length ? (
+            <TeachBackCard
+              lessonId={lessonId}
+              keyIdeas={content.keyIdeas}
+              language={isUrdu ? "ur" : "en"}
+            />
+          ) : null}
+
+          {content.checkQuestion?.prompt ||
+          content.practiceQuestion?.trim() ? (
+            <AdaptiveCheck
+              lessonId={lessonId}
+              initialCheck={
+                content.checkQuestion ??
+                (content.practiceQuestion
+                  ? {
+                      prompt: content.practiceQuestion,
+                      expectedAnswer: content.finalAnswer.slice(0, 200),
+                      conceptFocus:
+                        content.conceptsRequired?.[0] ||
+                        content.topic ||
+                        "core idea",
+                      hint: "",
+                    }
+                  : null)
+              }
+            />
+          ) : null}
+        </>
       ) : null}
 
       {!preferVisual ? visualSection : null}
@@ -390,7 +534,8 @@ export function LessonView({
               <p className="mt-2 text-xs text-amber-700">{followMic.error}</p>
             ) : null}
           </div>
-          {VIDEO_ENABLED ? (
+          {/* Don't re-ask for Visual when they already opened this lesson as Visual. */}
+          {VIDEO_ENABLED && !preferVisual ? (
             <div
               className="flex flex-wrap gap-2"
               role="group"
@@ -421,18 +566,27 @@ export function LessonView({
                 Visual ({config.credits.videoCost} credits)
               </button>
             </div>
+          ) : preferVisual ? (
+            <p className="text-xs text-foreground-muted">
+              Follow-ups stay written so we don&apos;t charge again for another
+              visual.
+            </p>
           ) : null}
           <Button
             type="button"
-            onClick={() => void handleFollowUp()}
+            onClick={() => {
+              if (preferVisual) setFollowMode("written");
+              void handleFollowUp();
+            }}
             loading={followLoading}
             disabled={
               VIDEO_ENABLED &&
+              !preferVisual &&
               followMode === "video" &&
               credits < config.credits.videoCost
             }
           >
-            {VIDEO_ENABLED && followMode === "video"
+            {!preferVisual && VIDEO_ENABLED && followMode === "video"
               ? "Send follow-up as visual lesson"
               : "Send written follow-up"}
           </Button>
@@ -452,6 +606,37 @@ export function LessonView({
         onConfirm={() => void generateVideo()}
         loading={videoLoading}
       />
+      </div>
+
+      <aside className="hidden lg:block space-y-4 sticky top-20">
+        <VerificationPanel
+          status={content.verificationStatus}
+          report={content.verificationReport}
+        />
+        {content.keyIdeas && content.keyIdeas.length > 0 ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Key ideas</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-2 text-sm text-foreground-muted">
+                {content.keyIdeas.slice(0, 5).map((idea) => (
+                  <li key={idea}>• {idea}</li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        ) : null}
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-full"
+          loading={reexplainLoading}
+          onClick={() => void handleReexplain()}
+        >
+          Explain differently 🔄
+        </Button>
+      </aside>
     </div>
   );
 }
